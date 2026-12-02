@@ -7,7 +7,9 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chenbin3625/open-Xdownload/internal/parser"
@@ -60,6 +62,9 @@ func WalkUserMediaPages(ctx context.Context, requester Requester, user User, opt
 		return stats, nil
 	}
 	cursor := options.Cursor
+	if strings.HasPrefix(cursor, postsCursorPrefix) {
+		return mediaFromPosts(ctx, requester, user, options, strings.TrimPrefix(cursor, postsCursorPrefix), stats, save)
+	}
 	seenCursor := map[string]struct{}{}
 	seenTweetIDs := map[string]struct{}{}
 	parseCandidates := 0
@@ -91,11 +96,15 @@ func WalkUserMediaPages(ctx context.Context, requester Requester, user User, opt
 			}
 			return stats, err
 		}
-		items, next, err := timelineItems(payload, "data.user.result.timeline_v2.timeline.instructions")
+		items, next, err := timelineItems(payload, userMediaInstructions(payload))
 		if err != nil {
 			return stats, err
 		}
 		stats.Pages++
+		if page == 0 && options.Cursor == "" && len(items) == 0 && user.MediaCount > 0 && user.ScreenName != "" {
+			log.Printf("xapi: 媒体时间线为空但账号有 %d 条媒体，改从推文时间线读取 (user=%s)", user.MediaCount, user.ID)
+			return mediaFromPosts(ctx, requester, user, options, "", stats, save)
+		}
 		if len(items) == 0 {
 			if next == "" {
 				// 没有更多条目：本页即结束。
@@ -241,18 +250,16 @@ func WalkUserTweets(ctx context.Context, requester Requester, user User, options
 			case <-time.After(PaginationPageDelay):
 			}
 		}
-		variables := map[string]any{"screenName": user.ScreenName, "count": 100, "cursor": cursor, "sortByMostLiked": false}
-		for key, value := range map[string]bool{
-			"xclientsfeaturesappviewerisloggedinrelayprovider":                  true,
-			"xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider": true,
-			"replydownvoteenabledrelayprovider":                                 false, "postctafetchenabledrelayprovider": false,
-			"xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":        false,
-			"xclientsfeaturestranslationnoteautotranslationenabledrelayprovider": false,
-			"liveeventpostcontextenabledrelayprovider":                           false, "sportspostcontextenabledrelayprovider": false,
-		} {
-			variables["__relay_internal__pv__"+key] = value
+		var payload []byte
+		var err error
+		// X renames the Relay provider flags now and then and answers 422 naming the one
+		// it misses; learn it and ask again.
+		for attempt := 0; ; attempt++ {
+			payload, err = requester.GraphQL(ctx, endpoint, userTweetsValues(user.ScreenName, cursor))
+			if err == nil || attempt >= maxRelayRetries || !learnRelayProvider(err) {
+				break
+			}
 		}
-		payload, err := requester.GraphQL(ctx, endpoint, url.Values{"variables": {EncodeVariables(variables)}})
 		if err != nil {
 			if cursor != "" && isInvalidCursorError(err) {
 				return fmt.Errorf("%w: %v", ErrInvalidTimelineCursor, err)
@@ -339,6 +346,110 @@ func WalkUserTweets(ctx context.Context, requester Requester, user User, options
 		cursor = next
 	}
 	return errors.New("全文时间线超过安全页数上限，保留进度以供继续补抓")
+}
+
+// userTweetsProviders are the Relay provider flags UserTweets must be sent. Names X
+// reports missing are added at run time.
+var userTweetsProviders = struct {
+	sync.Mutex
+	flags map[string]bool
+}{flags: map[string]bool{
+	"xclientsfeaturesappviewerisloggedinrelayprovider":                       true,
+	"xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider":      false,
+	"replydownvoteenabledrelayprovider":                                      false,
+	"postctafetchenabledrelayprovider":                                       false,
+	"xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider": false,
+	"xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider":            false,
+	"xclientsfeaturestranslationnoteautotranslationenabledrelayprovider":     false,
+	"liveeventpostcontextenabledrelayprovider":                               false,
+	"sportspostcontextenabledrelayprovider":                                  false,
+	"xclientsfeaturestweetsportspostcontextenabledrelayprovider":             false,
+	"timelineuserbioautotranslationrelayprovider":                            false,
+}}
+
+const maxRelayRetries = 8
+
+var missingRelayVariable = regexp.MustCompile(`"path":\["variable","__relay_internal__pv__([A-Za-z0-9_]+)"\]`)
+
+func userTweetsValues(screenName, cursor string) url.Values {
+	variables := map[string]any{"screenName": screenName, "count": 100, "cursor": cursor, "sortByMostLiked": false}
+	userTweetsProviders.Lock()
+	for key, value := range userTweetsProviders.flags {
+		variables["__relay_internal__pv__"+key] = value
+	}
+	userTweetsProviders.Unlock()
+	return url.Values{"variables": {EncodeVariables(variables)}}
+}
+
+// learnRelayProvider adds the provider flag a 422 reply names; it reports whether a
+// new one was learned, so the request is worth sending again.
+func learnRelayProvider(err error) bool {
+	match := missingRelayVariable.FindStringSubmatch(err.Error())
+	if match == nil {
+		return false
+	}
+	userTweetsProviders.Lock()
+	defer userTweetsProviders.Unlock()
+	if _, known := userTweetsProviders.flags[match[1]]; known {
+		return false
+	}
+	userTweetsProviders.flags[match[1]] = strings.Contains(match[1], "loggedin")
+	log.Printf("xapi: UserTweets 需要新的 Relay 变量 %s，已补上", match[1])
+	return true
+}
+
+// userMediaInstructions picks where the media timeline is: under "timeline", or under
+// "timeline_v2" when X answers in its V2 layout.
+func userMediaInstructions(payload []byte) string {
+	const v2 = "data.user.result.timeline_v2.timeline.instructions"
+	if plain := "data.user.result.timeline.timeline.instructions"; !gjson.GetBytes(payload, v2).Exists() && gjson.GetBytes(payload, plain).Exists() {
+		return plain
+	}
+	return v2
+}
+
+// postsCursorPrefix marks a media cursor that continues on the posts timeline.
+const postsCursorPrefix = "posts:"
+
+// mediaFromPosts reads the media of a user from the posts timeline. X sends an empty
+// media timeline for some accounts flagged as sensitive while their posts still load.
+func mediaFromPosts(ctx context.Context, requester Requester, user User, options UserMediaTimelineOptions, cursor string, stats MediaFetchStats, save func(UserMediaTimelinePage) error) (MediaFetchStats, error) {
+	counted := &countingRequester{Requester: requester}
+	err := WalkUserTweets(ctx, counted, user, TweetTimelineOptions{Cursor: cursor, StopID: options.StopID, Parse: options.Parse}, func(page TweetTimelinePage) error {
+		stats.Pages++
+		tweets := []parser.TweetData{}
+		for _, tweet := range page.Tweets {
+			stats.LastSeenTweetID = MaxTweetID(stats.LastSeenTweetID, tweet.ID)
+			if len(tweet.Media) > 0 {
+				tweets = append(tweets, tweet)
+			}
+		}
+		if len(tweets) == 0 && !page.Complete {
+			return nil // a page of text posts: keep walking
+		}
+		next := ""
+		if page.Cursor != "" {
+			next = postsCursorPrefix + page.Cursor
+		}
+		return save(UserMediaTimelinePage{Tweets: tweets, Cursor: next, Complete: page.Complete})
+	})
+	stats.Requests += counted.requests
+	stats.APITime += counted.elapsed
+	return stats, err
+}
+
+type countingRequester struct {
+	Requester
+	requests int
+	elapsed  time.Duration
+}
+
+func (r *countingRequester) GraphQL(ctx context.Context, path string, values url.Values) ([]byte, error) {
+	started := time.Now()
+	payload, err := r.Requester.GraphQL(ctx, path, values)
+	r.requests++
+	r.elapsed += time.Since(started)
+	return payload, err
 }
 
 type FullTimelineTweet struct {

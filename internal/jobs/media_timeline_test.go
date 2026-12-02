@@ -338,6 +338,9 @@ func TestScheduledArchiveSkipsUnchangedMediaCountAndPeriodicallyFullScans(t *tes
 				case strings.HasSuffix(r.URL.Path, "/UserMedia"):
 					timelineRequests.Add(1)
 					fmt.Fprint(w, mediaTimelinePayload(nil, ""))
+				case strings.HasSuffix(r.URL.Path, "/UserTweets"):
+					// An empty media timeline for an account with media is checked on the posts timeline.
+					fmt.Fprint(w, `{"data":{"user_result_by_screen_name":{"result":{"profile_with_replies_timeline_v2":{"timeline":{"instructions":[]}}}}}}`)
 				default:
 					http.NotFound(w, r)
 				}

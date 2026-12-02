@@ -121,7 +121,8 @@ func UserMediaValues(userID, cursor string) url.Values {
 		"withClientEventToken":   false,
 		"withBirdwatchNotes":     false,
 		"withVoice":              true,
-		"withV2Timeline":         true,
+		// withV2Timeline hides the media of some accounts flagged as sensitive; without
+		// it X answers under data.user.result.timeline.
 	}))
 	values.Set("features", TimelineFeatures)
 	values.Set("fieldToggles", `{"withArticlePlainText":false}`)
