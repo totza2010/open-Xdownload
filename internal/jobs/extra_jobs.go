@@ -347,8 +347,15 @@ func (m *Manager) runTimelineStreamJob(
 		state.Count = 0
 	}
 	stopID := ""
+	var savedListKnown func(xapi.TweetTimelinePage) (bool, error)
 	if cfg.IncrementalArchive && !job.Backfill {
-		stopID = state.LastID
+		if job.Kind == storage.JobKindBookmarks || job.Kind == storage.JobKindLikes {
+			if state.LastID != "" && state.Cursor == "" {
+				savedListKnown = m.savedListGuard(saveCtx, job)
+			}
+		} else {
+			stopID = state.LastID
+		}
 	}
 	state.Status = "running"
 	state.Error = ""
@@ -374,6 +381,16 @@ func (m *Manager) runTimelineStreamJob(
 		pages++
 		if m.jobCanceled(ctx, saveCtx, job.ID) {
 			return context.Canceled
+		}
+		reachedKnown := false
+		if savedListKnown != nil {
+			known, err := savedListKnown(page)
+			if err != nil {
+				return err
+			}
+			if reachedKnown = known; reachedKnown {
+				page.Complete = true
+			}
 		}
 		if len(page.Tweets) > 0 {
 			part, err := m.archiveTweetsBatch(ctx, saveCtx, job, cfg, xapi.User{ScreenName: label}, storage.UserEntity{}, baseDir, page.Tweets, func(msg string) {
@@ -406,8 +423,14 @@ func (m *Manager) runTimelineStreamJob(
 		job.Progress = min(0.95, 0.15+float64(pages)*0.05)
 		job.Message = fmt.Sprintf("%s：已处理 %d 条推文，下载 %d 个媒体", label, stats.Tweets, stats.Downloaded)
 		m.save(saveCtx, job)
+		if reachedKnown {
+			return errSavedListKnown
+		}
 		return nil
 	})
+	if errors.Is(walkErr, errSavedListKnown) {
+		walkErr = nil
+	}
 	if walkErr != nil {
 		state.Status = "failed"
 		state.Error = walkErr.Error()

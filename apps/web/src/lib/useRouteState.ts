@@ -9,6 +9,7 @@ export type SectionKey =
   | "schedules"
   | "gallery"
   | "tweets"
+  | "preview"
   | "settings";
 
 /** 任务中心的服务端筛选（全部进 URL，查询会返回全量计数）。 */
@@ -65,7 +66,7 @@ export const defaultJobPageSize = 10;
 export const defaultJobStatus: StatusFilterType = "all";
 export const defaultJobKind = "all";
 export const defaultJobSearch = "";
-const jobKindValues = ["all", "tweet_link", "media_url", "user", "list", "following", "bookmarks", "likes", "thread", "search", "failed_retry", "asset_migration"];
+const jobKindValues = ["all", "tweet_link", "media_url", "user", "list", "following", "bookmarks", "likes", "thread", "search", "failed_retry", "asset_migration", "selected"];
 
 export const sectionRoutes: Record<SectionKey, string> = {
   overview: "/overview",
@@ -74,6 +75,7 @@ export const sectionRoutes: Record<SectionKey, string> = {
   schedules: "/schedules",
   gallery: "/gallery",
   tweets: "/tweets",
+  preview: "/preview",
   settings: "/settings",
 };
 
@@ -86,6 +88,7 @@ export const routeSections: Record<string, SectionKey> = {
   "/schedules": "schedules",
   "/gallery": "gallery",
   "/tweets": "tweets",
+  "/preview": "preview",
   "/settings": "settings",
 };
 
@@ -174,7 +177,7 @@ export function buildRoutePath(state: RouteQueryState) {
     for (const key of ["from", "to", "minBytes", "maxBytes", "starred", "tagId", "collectionId"] as const) {
       if (gallery[key]) params.set(key, gallery[key]!);
     }
-  } else if (section === "tweets" && typeof window !== "undefined" && normalizePathname(window.location.pathname) === "/tweets") {
+  } else if ((section === "tweets" || section === "preview") && typeof window !== "undefined" && normalizePathname(window.location.pathname) === sectionRoutes[section]) {
     new URLSearchParams(window.location.search).forEach((value, key) => params.set(key, value));
   }
 

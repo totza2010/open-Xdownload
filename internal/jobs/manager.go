@@ -36,6 +36,9 @@ import (
 )
 
 type Manager struct {
+	previews       previewStore
+	watchMu        sync.Mutex
+	watching       map[int64]bool
 	store          *storage.Store
 	parser         *parser.Service
 	eventBus       *EventBus
@@ -463,6 +466,9 @@ func (m *Manager) enqueueDueArchiveSchedules(ctx context.Context) {
 	}
 	createdAny := false
 	for _, schedule := range schedules {
+		if m.startWatchCheck(ctx, schedule, now) {
+			continue
+		}
 		if len(schedule.LastJobIDs) > 0 {
 			active, err := m.store.HasActiveJobs(ctx, schedule.LastJobIDs)
 			if err != nil {
@@ -663,6 +669,8 @@ func (m *Manager) process(ctx context.Context, saveCtx context.Context, job stor
 		m.processFailedRetry(ctx, saveCtx, job)
 	case storage.JobKindAssetMigration:
 		m.processAssetMigration(ctx, saveCtx, job)
+	case storage.JobKindSelected:
+		m.processSelected(ctx, saveCtx, job)
 	default:
 		job.Status = storage.JobFailed
 		job.Progress = 1
@@ -2367,7 +2375,7 @@ func (m *Manager) archiveMediaTimeline(ctx context.Context, saveCtx context.Cont
 	if err != nil {
 		return stats, err
 	}
-	stopID := opts.StopAtTweetID
+	stopID := newerStopID(opts.StopAtTweetID, sinceStopID(cfg, job))
 	if state.StopID != stopID || state.Status == "completed" {
 		// 全量/增量边界变化或上一轮已完成时，新一轮从顶部重新计数并清空待提交水位线。
 		state.Cursor = ""

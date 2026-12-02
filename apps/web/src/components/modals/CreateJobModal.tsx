@@ -1,3 +1,4 @@
+import { defaultWatchMinutes, watchableKinds, watchMinuteOptions } from "../../lib/postPreview";
 import { t, useTranslation } from "../../lib/i18n";
 import {
   Bookmark,
@@ -465,7 +466,8 @@ export function CreateJobModal({
 
   const [isSchedule, setIsSchedule] = useState(false);
   const [scheduleName, setScheduleName] = useState("");
-  const [scheduleTriggerType, setScheduleTriggerType] = useState<"interval" | "cron">("interval");
+  const [scheduleTriggerType, setScheduleTriggerType] = useState<"interval" | "cron" | "watch">("interval");
+  const [watchMinutes, setWatchMinutes] = useState(defaultWatchMinutes);
   const [intervalMinutes, setIntervalMinutes] = useState<number | null>(360);
   const [customFrequency, setCustomFrequency] = useState(false);
   const [cronExpr, setCronExpr] = useState("0 3 * * *");
@@ -488,6 +490,7 @@ export function CreateJobModal({
     setScheduleName("");
     setIsSchedule(false);
     setScheduleTriggerType("interval");
+    setWatchMinutes(defaultWatchMinutes);
     setArchiveMode("both");
     setBackfill(false);
     setBatchSize(0);
@@ -525,6 +528,9 @@ export function CreateJobModal({
 
   // 单条推文与长串不支持定时计划：切到该标签时勾选状态保留（切回可恢复），但不参与任何展示与提交。
   const scheduleMode = isSchedule && !nonSchedulableTabs.has(activeTab);
+  // Lists, following and searches have no cheap "anything new?" check.
+  const canWatch = watchableKinds.includes(activeTab);
+  const triggerType = scheduleTriggerType === "watch" && !canWatch ? "interval" : scheduleTriggerType;
   const effectiveBackfill = !nonSchedulableTabs.has(activeTab) && archiveMode !== "media" && backfill;
 
   const currentBatchSummary = useMemo(() => {
@@ -620,8 +626,8 @@ export function CreateJobModal({
     onMutate: () => ({
       sequence: createSequence.current,
       scheduleMode,
-      intervalMinutes: intervalMinutes ?? 0,
-      cronLabel: scheduleTriggerType === "cron" ? cronExpr.trim() : "",
+      intervalMinutes: triggerType === "watch" ? watchMinutes : intervalMinutes ?? 0,
+      cronLabel: triggerType === "cron" ? cronExpr.trim() : "",
     }),
     mutationFn: async () => {
       const filterPayload = activeFilterRule ? { filter: activeFilterRule } : {};
@@ -659,11 +665,11 @@ export function CreateJobModal({
       }
 
       if (scheduleMode) {
-        if (scheduleTriggerType === "cron") {
+        if (triggerType === "cron") {
           if (!cronExpr.trim()) {
             throw new Error(t("请输入 Cron 表达式"));
           }
-        } else if (intervalMinutes === null || !Number.isInteger(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 43200) {
+        } else if (triggerType === "interval" && (intervalMinutes === null || !Number.isInteger(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 43200)) {
           throw new Error(t("调度频率 (分钟)"));
         }
         const payload: ArchiveScheduleRequest = {
@@ -671,8 +677,8 @@ export function CreateJobModal({
             scheduleName.trim() ||
             t("自动归档 ({{value0}} 个目标)", { value0: resolvedTabItems.length }),
           enabled: true,
-          intervalMinutes: scheduleTriggerType === "cron" ? (intervalMinutes ?? 360) : intervalMinutes!,
-          ...(scheduleTriggerType === "cron"
+          intervalMinutes: triggerType === "watch" ? watchMinutes : triggerType === "cron" ? (intervalMinutes ?? 360) : intervalMinutes!,
+          ...(triggerType === "cron"
             ? { cronExpr: cronExpr.trim(), timezone: timezone.trim() || "UTC" }
             : {}),
           items: resolvedTabItems.map(item => ({
@@ -680,6 +686,7 @@ export function CreateJobModal({
             archiveMode,
             backfill: effectiveBackfill,
             batchSize: archiveMode === "media" || !limitTargets ? 0 : batchSize,
+            ...(triggerType === "watch" ? { watch: {} } : {}),
             ...filterPayload,
           })),
         };
@@ -902,12 +909,12 @@ export function CreateJobModal({
       : resolvedTabItems.length > 0;
 
   const scheduleValid =
-    scheduleTriggerType === "cron"
+    triggerType === "watch" || (triggerType === "cron"
       ? Boolean(cronExpr.trim())
       : intervalMinutes !== null &&
         Number.isInteger(intervalMinutes) &&
         intervalMinutes >= 5 &&
-        intervalMinutes <= 43200;
+        intervalMinutes <= 43200);
 
   const submitDisabled =
     !canSubmit ||
@@ -1063,11 +1070,12 @@ export function CreateJobModal({
                 aria-label={t("触发方式")}
                 type="button"
                 buttonSize="small"
-                value={scheduleTriggerType}
-                onChange={(e) => setScheduleTriggerType(e.target.value as "interval" | "cron")}
+                value={triggerType}
+                onChange={(e) => setScheduleTriggerType(e.target.value as "interval" | "cron" | "watch")}
                 options={[
                   { value: "interval", label: t("固定间隔") },
                   { value: "cron", label: "Cron" },
+                  ...(canWatch ? [{ value: "watch", label: t("schedule.newPosts") }] : []),
                 ]}
               />
             </div>
@@ -1081,7 +1089,12 @@ export function CreateJobModal({
                     placeholder={t("例如：重点博主媒体日常归档")}
                   />
                 </Field>
-                {scheduleTriggerType === "interval" ? (
+                {triggerType === "watch" ? (
+                  <Field label={t("schedule.checkEvery")}>
+                    <Select ariaLabel={t("schedule.checkEvery")} value={String(watchMinutes)} onChange={value => setWatchMinutes(Number(value))} options={watchMinuteOptions.map(value => ({ value: String(value), label: formatIntervalMinutes(value) }))} />
+                    <span className="text-xs text-fg-muted">{t("schedule.watchHint")}</span>
+                  </Field>
+                ) : triggerType === "interval" ? (
                   <Field label={t("执行频率")}>
                     <Select ariaLabel={t("常用执行频率")} value={!customFrequency && intervalMinutes !== null && [30, 60, 360, 720, 1440].includes(intervalMinutes) ? String(intervalMinutes) : "custom"} onChange={value => { setCustomFrequency(value === "custom"); if (value !== "custom") setIntervalMinutes(Number(value)); }} options={[30, 60, 360, 720, 1440].map(value => ({ value: String(value), label: formatIntervalMinutes(value) })).concat([{ value: "custom", label: t("自定义") }])} />
                     {(customFrequency || intervalMinutes === null || ![30, 60, 360, 720, 1440].includes(intervalMinutes)) && <NumberInput

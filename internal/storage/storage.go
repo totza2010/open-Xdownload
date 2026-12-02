@@ -51,7 +51,8 @@ func ErrValidation(msg string) *UserFacingError {
 }
 
 type Store struct {
-	db *sqlx.DB
+	selectionMu sync.Mutex
+	db          *sqlx.DB
 
 	// dataDir 是 SQLite 数据库文件所在目录；fallbackDownloadDir 是旧库 download_dir
 	// 不可用（文件系统根/家目录）时的安全降级目录（<dataDir>/downloads）。
@@ -4747,6 +4748,9 @@ func prepareArchiveScheduleForSave(schedule ArchiveSchedule) (ArchiveSchedule, e
 	}
 	if len(items) == 0 {
 		return ArchiveSchedule{}, ErrValidation("定时任务目标不能为空")
+	}
+	if err := validateArchiveWatch(items); err != nil {
+		return ArchiveSchedule{}, err
 	}
 	itemsJSON, err := json.Marshal(items)
 	if err != nil {

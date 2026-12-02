@@ -37,6 +37,7 @@ const SchedulesPage = React.lazy(() => import("./pages/SchedulesPage").then(modu
 const GalleryPage = React.lazy(() => import("./pages/GalleryPage").then(module => ({ default: React.memo(module.GalleryPage) })));
 const SettingsPage = React.lazy(() => import("./pages/SettingsPage").then(module => ({ default: React.memo(module.SettingsPage) })));
 const TweetsPage = React.lazy(() => import("./pages/TweetsPage").then(module => ({ default: React.memo(module.TweetsPage) })));
+const PreviewPage = React.lazy(() => import("./pages/PreviewPage").then(module => ({ default: React.memo(module.PreviewPage) })));
 const CreateJobModal = React.lazy(() => import("./components/modals/CreateJobModal").then(module => ({ default: module.CreateJobModal })));
 const FailedTweetDrawer = React.lazy(() => import("./components/drawers/FailedTweetDrawer").then(module => ({ default: module.FailedTweetDrawer })));
 import { AuthGate } from "./components/auth/AuthGate";
@@ -153,7 +154,7 @@ function Workbench() {
   const isWorkbenchActive =
     isTaskCenterActive ||
     activeSection === "schedules" ||
-    activeSection === "gallery" || activeSection === "tweets";
+    activeSection === "gallery" || activeSection === "tweets" || activeSection === "preview";
 
   const { sseConnected, reconnect: reconnectEvents } = useDashboardEvents(
     queryClient,
@@ -202,7 +203,7 @@ function Workbench() {
     queryKey: configQueryRoot,
     queryFn: ({ signal }) => getConfig(signal),
     staleTime: 60_000,
-    enabled: activeSection === "settings" || activeSection === "gallery" || activeSection === "tweets",
+    enabled: activeSection === "settings" || activeSection === "gallery" || activeSection === "tweets" || activeSection === "preview",
   });
 
   // 分页边界校验：若当前页响应未携带 total，必须等 meta 成功加载后再裁剪，
@@ -408,6 +409,11 @@ function Workbench() {
               {activeSection === "gallery" && (
                 <React.Suspense fallback={<ListSkeleton rows={6} avatar={false} />}>
                   <GalleryPage filter={gallery} onFilterChange={handleGalleryChange} />
+                </React.Suspense>
+              )}
+              {activeSection === "preview" && (
+                <React.Suspense fallback={<ListSkeleton rows={6} avatar={false} />}>
+                  <PreviewPage offlineThumbnails={Boolean(config.data?.offlineThumbnails)} />
                 </React.Suspense>
               )}
               {activeSection === "tweets" && (

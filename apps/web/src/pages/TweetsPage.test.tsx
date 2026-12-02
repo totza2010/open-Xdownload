@@ -229,7 +229,8 @@ it("renders X-style entities and an embedded quote card without changing the arc
   expect(within(body).getByRole("link", { name: "#archive" }).getAttribute("href")).toBe("https://x.com/hashtag/archive");
   const quote = container.querySelector(".tweet-quote") as HTMLElement;
   expect(within(quote).getByText("Quoted text available offline")).toBeTruthy();
-  expect(within(quote).getByRole("link", { name: /Bob.*@bob/ }).getAttribute("href")).toBe("/tweets?id=122");
+  expect(within(quote).getByRole("link", { name: "Bob" }).getAttribute("href")).toBe("/tweets?id=122");
+  expect(within(quote).getByRole("button", { name: "@bob" })).toBeTruthy();
 });
 
 it("lays out multiple archived media as an X-style grid with an overflow count", async () => {
@@ -269,7 +270,7 @@ it("encodes related ids and rejects non-http original URLs in detail drawer", as
   await screen.findByText("Quoted text available offline");
   await user.click(screen.getByRole("button", { name: "查看归档详情" }));
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getByRole("link", { name: "@bob" }).getAttribute("href")).toBe("/tweets?id=122%23frag");
+  expect(within(dialog).getByRole("link", { name: "查看" }).getAttribute("href")).toBe("/tweets?id=122%23frag");
   expect(within(dialog).queryByRole("link", { name: "archive.original" })).toBeNull();
 });
 

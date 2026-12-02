@@ -1,3 +1,4 @@
+import { AuthorMenu } from "../components/tweets/AuthorMenu";
 import { t, useTranslation } from "../lib/i18n";
 import {
   Archive,
@@ -277,7 +278,7 @@ const GalleryCard = React.memo(function GalleryCard({
             <span className="min-w-0 truncate">{item.userName || t("未识别用户")}</span>
           )}
           {item.userScreenName && (
-            <span className="min-w-0 truncate">@{item.userScreenName}</span>
+            <AuthorMenu screenName={item.userScreenName} name={item.userName} className="truncate">@{item.userScreenName}</AuthorMenu>
           )}
         </div>
 
@@ -416,6 +417,7 @@ const UserCard = React.memo(function UserCard({
       </button>
       <div className="gallery-card-meta mt-3">
         <span>{t("{{value0}} 个媒体 · {{value1}}", { value0: summary.mediaCount, value1: formatBytes(summary.totalBytes) })}</span>
+        <AuthorMenu screenName={summary.screenName} name={summary.displayName} className="text-brand-600" ariaLabel={`${t("author.schedule")} @${summary.screenName}`}>{t("author.schedule")}</AuthorMenu>
         <time>{formatDateTime(summary.latestAt)}</time>
       </div>
     </Card>

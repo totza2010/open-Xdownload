@@ -1,6 +1,7 @@
 import { t, useTranslation } from "../../lib/i18n";
 import {
   Clock,
+  Eye,
   Images,
   Settings,
   ListChecks,
@@ -21,6 +22,7 @@ const taskCenterSections: SectionKey[] = ["overview", "workbench", "tasks"];
 
 const navigationItems = [
   { key: "tasks", icon: ListChecks, label: "任务中心" },
+  { key: "preview", icon: Eye, label: "preview.title" },
   { key: "schedules", icon: Clock, label: "归档计划" },
   { key: "gallery", icon: Images, label: "媒体归档" },
   { key: "tweets", icon: FileText, label: "archive.title" },

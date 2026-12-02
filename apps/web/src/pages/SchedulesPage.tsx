@@ -1,3 +1,5 @@
+import Checkbox from "@douyinfe/semi-ui/lib/es/checkbox";
+import { isWatchSchedule, watchableKinds } from "../lib/postPreview";
 import { localizeBackend, localizeTitle } from "../lib/backendText";
 import { t, useTranslation } from "../lib/i18n";
 import { Clock, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
@@ -32,7 +34,10 @@ type EditingSchedule = Omit<ArchiveSchedule, "intervalMinutes"> & {
   hadCron?: boolean;
 };
 
-function formatScheduleFrequency(schedule: Pick<ArchiveSchedule, "intervalMinutes" | "cronExpr" | "timezone">) {
+function formatScheduleFrequency(schedule: Pick<ArchiveSchedule, "intervalMinutes" | "cronExpr" | "timezone" | "items">) {
+  if (isWatchSchedule(schedule)) {
+    return t("schedule.onNewPostsEvery", { every: schedule.cronExpr?.trim() || formatIntervalMinutes(schedule.intervalMinutes) });
+  }
   if (schedule.cronExpr?.trim()) {
     return schedule.timezone ? `${schedule.cronExpr} (${schedule.timezone})` : schedule.cronExpr;
   }
@@ -442,6 +447,8 @@ export function SchedulesPage({
                         : t("archive.both")}
                   </Tag>
                   {item.backfill && <Tag>{t("archive.backfill")}</Tag>}
+                  {item.watch?.checkedAt && <span className="text-xs text-fg-muted">{t("schedule.lastChecked", { time: formatDateTime(item.watch.checkedAt) })}</span>}
+                  {item.watch?.error && <span className="text-xs text-danger break-words">{localizeBackend(item.watch.error)}</span>}
                 </div>
               </div>
             ))}
@@ -540,6 +547,22 @@ export function SchedulesPage({
                 {isValidIntervalMinutes(editingInterval) ? formatIntervalMinutes(editingInterval) : "—"}
               </span>
             </Field>
+            <div>
+              <Checkbox
+                checked={isWatchSchedule(editing)}
+                disabled={save.isPending || (!isWatchSchedule(editing) && !editing.items.every((item) => watchableKinds.includes(item.kind)))}
+                onChange={(event) => {
+                  const watch = Boolean(event.target.checked);
+                  setEditing({
+                    ...editing,
+                    items: editing.items.map((item) => ({ ...item, watch: watch ? item.watch ?? {} : undefined })),
+                  });
+                }}
+              >
+                {t("schedule.onNewPosts")}
+              </Checkbox>
+              <p className="text-xs text-fg-muted">{t("schedule.watchHint")}</p>
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label={t("Cron 表达式 (可选)")}>
                 <Input
@@ -592,7 +615,7 @@ export function SchedulesPage({
                     setEditing({
                       ...editing,
                       items: editing.items.map((current, position) =>
-                        position === index ? { ...current, input, title: undefined } : current,
+                        position === index ? { ...current, input, title: undefined, ...(current.watch ? { watch: {} } : {}) } : current,
                       ),
                     })
                   }
@@ -625,7 +648,7 @@ export function SchedulesPage({
                   ...editing,
                   items: [
                     ...editing.items,
-                    { kind: "user", input: "", archiveMode: "both" },
+                    { kind: "user", input: "", archiveMode: "both", ...(isWatchSchedule(editing) ? { watch: {} } : {}) },
                   ],
                 })
               }

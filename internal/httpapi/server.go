@@ -142,6 +142,14 @@ func (s *Server) Routes() http.Handler {
 	r.Put("/api/archive-schedules/{id}", s.updateArchiveSchedule)
 	r.Delete("/api/archive-schedules/{id}", s.deleteArchiveSchedule)
 	r.Post("/api/archive-schedules/{id}/run", s.runArchiveSchedule)
+	r.Post("/api/archive-schedules/{id}/users", s.addScheduleUser)
+	r.Delete("/api/archive-schedules/{id}/users", s.removeScheduleUser)
+	read("/api/preview/accounts", s.previewAccounts)
+	r.Post("/api/preview", s.startPreview)
+	r.Post("/api/preview/{previewID}/more", s.morePreview)
+	r.Post("/api/preview/{previewID}/recheck", s.recheckPreview)
+	read("/api/preview/{previewID}/status", s.previewStatus)
+	r.Post("/api/preview/{previewID}/download", s.downloadPreview)
 	read("/api/jobs", s.listJobs)
 	read("/api/jobs/{id}", s.getJob)
 	read("/api/jobs/{id}/files", s.getJobFiles)
@@ -1029,7 +1037,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		switch storage.JobKind(kindValue) {
 		case storage.JobKindTweetLink, storage.JobKindMediaURL, storage.JobKindUser, storage.JobKindList, storage.JobKindFollowing,
 			storage.JobKindBookmarks, storage.JobKindLikes, storage.JobKindThread, storage.JobKindSearch,
-			storage.JobKindFailedRetry, storage.JobKindAssetMigration:
+			storage.JobKindFailedRetry, storage.JobKindAssetMigration, storage.JobKindSelected:
 		default:
 			writeError(w, http.StatusBadRequest, storage.ErrValidation("无效的任务类型筛选"))
 			return

@@ -24,6 +24,7 @@ import type { DownloadRecord, Media, TweetArticle, TweetData, TweetMetrics, Twee
 import type { ArchivedTweet } from "../../lib/archive";
 import { t, useTranslation } from "../../lib/i18n";
 import { copyToClipboard, formatDateTime } from "../common/CommonUI";
+import { AuthorMenu } from "./AuthorMenu";
 import Button from "@douyinfe/semi-ui/lib/es/button";
 import { Avatar, Tag } from "../semi/data";
 import { Tooltip } from "../semi/overlays";
@@ -55,7 +56,7 @@ export function TweetAvatar({
   name?: string;
   screenName?: string;
   avatarUrl?: string;
-  size?: "small" | "default";
+  size?: "small" | "default" | "large";
 }) {
   const initial = (name || screenName || "X").trim().slice(0, 1).toUpperCase() || "X";
   const candidates = useMemo(() => {
@@ -73,7 +74,7 @@ export function TweetAvatar({
 
   if (srcIndex < candidates.length) {
     const current = candidates[srcIndex];
-    const sizeClass = size === "small" ? "size-5" : "size-10";
+    const sizeClass = size === "small" ? "size-5" : size === "large" ? "size-18" : "size-10";
     return (
       <img
         src={current.url}
@@ -356,8 +357,8 @@ function QuoteCard({ quote, quoteDownloads, compact, highlight, offlineThumbnail
       <TweetAvatar name={quote.author.name} screenName={quote.author.screenName} avatarUrl={quote.author.avatarUrl} size="small" />
       <a className="tweet-quote-author" href={`/tweets?id=${encodeURIComponent(quote.id)}`}>
         <strong>{quote.author.name || quote.author.screenName}</strong>
-        <span>@{quote.author.screenName}</span>
       </a>
+      <AuthorMenu screenName={quote.author.screenName} userId={quote.author.id} name={quote.author.name} className="tweet-author">@{quote.author.screenName}</AuthorMenu>
       <time dateTime={quote.createdAt} title={formatDateTime(quote.createdAt)}>{formatTweetTime(quote.createdAt)}</time>
     </div>
     <TweetText text={quote.text} compact={compact} highlight={highlight} />
@@ -431,8 +432,8 @@ export const TweetCard = React.memo(function TweetCard({
       <div className="tweet-main">
         <header className="tweet-header">
           <div className="tweet-identity">
-            <strong className="tweet-name">{shown.author.name || shown.author.screenName}</strong>
-            <button type="button" className="tweet-author" title={t("筛选此作者")} onClick={() => onFilterAuthor(shown.author.screenName)}>@{shown.author.screenName}</button>
+            <AuthorMenu screenName={shown.author.screenName} userId={shown.author.id} name={shown.author.name} className="tweet-name" onFilter={onFilterAuthor}>{shown.author.name || shown.author.screenName}</AuthorMenu>
+            <AuthorMenu screenName={shown.author.screenName} userId={shown.author.id} name={shown.author.name} className="tweet-author" onFilter={onFilterAuthor}>@{shown.author.screenName}</AuthorMenu>
             <span className="tweet-separator" aria-hidden="true">·</span>
             <time dateTime={shown.createdAt} title={formatDateTime(shown.createdAt)}>{formatTweetTime(shown.createdAt)}</time>
           </div>

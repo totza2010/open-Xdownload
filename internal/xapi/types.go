@@ -31,6 +31,14 @@ type User struct {
 	Blocking     bool
 	Following    bool
 	Requested    bool
+	// The fields below only describe the account (previews, new-post checks).
+	StatusesCount  int    `json:",omitempty"`
+	FollowersCount int    `json:",omitempty"`
+	Description    string `json:",omitempty"`
+	Location       string `json:",omitempty"`
+	Website        string `json:",omitempty"`
+	BannerURL      string `json:",omitempty"`
+	JoinedAt       string `json:",omitempty"`
 }
 
 func (u User) Title() string {

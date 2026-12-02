@@ -33,6 +33,8 @@ const (
 	JobKindSearch         JobKind = "search"
 	JobKindFailedRetry    JobKind = "failed_retry"
 	JobKindAssetMigration JobKind = "asset_migration"
+	// JobKindSelected archives posts picked in a preview.
+	JobKindSelected JobKind = "selected"
 )
 
 // JobSource 标记任务的来源，用于排队公平性：手动任务更快响应，后台任务仍通过
@@ -112,6 +114,8 @@ type ArchiveScheduleItem struct {
 	Backfill    bool                  `json:"backfill,omitempty"`
 	BatchSize   int                   `json:"batchSize,omitempty"`
 	Filter      *config.ArchiveFilter `json:"filter,omitempty"`
+	// Watch is set when the target is only archived once a check finds new posts.
+	Watch *ArchiveWatch `json:"watch,omitempty"`
 }
 
 type ArchiveSchedule struct {

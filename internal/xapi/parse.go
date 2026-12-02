@@ -6,6 +6,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
@@ -185,6 +186,15 @@ func LooksLikeWAFChallenge(contentType string, payload []byte) bool {
 	return false
 }
 
+// joinedAt converts the account creation time to RFC 3339; unknown formats give "".
+func joinedAt(raw string) string {
+	created, err := time.Parse(time.RubyDate, strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return created.UTC().Format(time.RFC3339)
+}
+
 func ParseUser(raw gjson.Result) (User, error) {
 	if raw.Get("result").Exists() {
 		raw = raw.Get("result")
@@ -215,6 +225,14 @@ func ParseUser(raw gjson.Result) (User, error) {
 		Blocking:     FirstBool(relationship.Get("blocking"), legacy.Get("blocking")),
 		Following:    FirstBool(relationship.Get("following"), legacy.Get("following")),
 		Requested:    FirstBool(relationship.Get("follow_request_sent"), legacy.Get("follow_request_sent")),
+
+		StatusesCount:  int(legacy.Get("statuses_count").Int()),
+		FollowersCount: int(legacy.Get("followers_count").Int()),
+		Description:    FirstString(raw.Get("profile_bio.description"), legacy.Get("description")),
+		Location:       FirstString(raw.Get("location.location"), legacy.Get("location")),
+		Website:        FirstString(legacy.Get("entities.url.urls.0.expanded_url"), raw.Get("website.url")),
+		BannerURL:      FirstString(raw.Get("banner.image_url"), legacy.Get("profile_banner_url")),
+		JoinedAt:       joinedAt(FirstString(raw.Get("core.created_at"), legacy.Get("created_at"))),
 	}, nil
 }
 

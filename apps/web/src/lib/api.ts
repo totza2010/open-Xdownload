@@ -22,7 +22,8 @@ export type JobKind =
   | "thread"
   | "search"
   | "failed_retry"
-  | "asset_migration";
+  | "asset_migration"
+  | "selected";
 
 export type ArchiveMode = "tweets" | "media" | "both";
 export type AssetKind = "image" | "video" | "thumbnail" | "video_cover";
@@ -88,6 +89,15 @@ export interface BatchJobRequest {
   items: JobRequest[];
 }
 
+/** Set on a schedule target that is only archived once a check finds new posts. */
+export interface ArchiveWatch {
+  signature?: string;
+  checkedAt?: string;
+  runAt?: string;
+  jobId?: number;
+  error?: string;
+}
+
 export interface ArchiveScheduleItem {
   kind: JobKind;
   input: string;
@@ -96,6 +106,7 @@ export interface ArchiveScheduleItem {
   backfill?: boolean;
   batchSize?: number;
   filter?: ArchiveFilter | null;
+  watch?: ArchiveWatch;
 }
 
 export interface ArchiveSchedule {

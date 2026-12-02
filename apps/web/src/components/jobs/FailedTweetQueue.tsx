@@ -1,3 +1,4 @@
+import { AuthorMenu } from "../tweets/AuthorMenu";
 import { localizeBackend, localizeTitle } from "../../lib/backendText";
 import { t, useTranslation } from "../../lib/i18n";
 import { AlertCircle, RotateCcw, Trash2 } from "lucide-react";
@@ -184,7 +185,7 @@ export function FailedTweetQueue({ total }: { total: number }) {
                         {localizeTitle(item.jobTitle) || item.tweetId}
                       </span>
                       <Tag tone="neutral" size="sm">
-                        {item.userScreenName ? `@${item.userScreenName}` : item.userId || t("未知用户")}
+                        {item.userScreenName ? <AuthorMenu screenName={item.userScreenName} userId={item.userId} name={item.userName}>@{item.userScreenName}</AuthorMenu> : item.userId || t("未知用户")}
                       </Tag>
                     </div>
                     <Typography.Text

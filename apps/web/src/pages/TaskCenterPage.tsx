@@ -86,6 +86,7 @@ const jobKindFilterValues = [
   "failed_retry",
   "media_url",
   "asset_migration",
+  "selected",
 ] as const;
 
 function jobKindAvatarColor(kind: Job["kind"]) {
@@ -101,6 +102,7 @@ function jobKindAvatarColor(kind: Job["kind"]) {
     failed_retry: "red",
     media_url: "purple",
     asset_migration: "green",
+    selected: "indigo",
   };
   return map[kind] ?? "blue";
 }

@@ -111,7 +111,7 @@ func (m *Manager) archiveFullTimeline(ctx, saveCtx context.Context, job storage.
 	startCursor := state.Cursor
 	for attempt := 0; attempt < 2; attempt++ {
 		pagesSaved := 0
-		err = pool.WalkUserTweets(ctx, user, xapi.TweetTimelineOptions{Cursor: state.Cursor, StopID: state.LastID, HeadID: state.HeadID, Parse: parseOptions}, func(page xapi.TweetTimelinePage) error {
+		err = pool.WalkUserTweets(ctx, user, xapi.TweetTimelineOptions{Cursor: state.Cursor, StopID: newerStopID(state.LastID, sinceStopID(cfg, job)), HeadID: state.HeadID, Parse: parseOptions}, func(page xapi.TweetTimelinePage) error {
 			if saveErr := savePage(page); saveErr != nil {
 				return saveErr
 			}
