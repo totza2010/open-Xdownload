@@ -144,6 +144,11 @@ func (s *Server) requireLogin(next http.Handler) http.Handler {
 		case "/api/health", "/api/auth/session", "/api/auth/setup", "/api/auth/login":
 			next.ServeHTTP(w, r)
 			return
+		case userscriptPath:
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		s.authMu.RLock()
 		account, err := s.requestAccount(r)

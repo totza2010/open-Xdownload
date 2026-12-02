@@ -16,7 +16,7 @@ import { Modal, Popconfirm } from "../semi/overlays";
 import { toast } from "../semi/toast";
 
 export function ApiTokensSettings() {
-  useTranslation();
+  const { i18n } = useTranslation();
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: apiTokensQueryRoot,
@@ -137,8 +137,9 @@ export function ApiTokensSettings() {
             <span>{t("浏览器伴侣脚本 (Tampermonkey / Violentmonkey)")}</span>
           </div>
           <a
-            href="/api/extensions/userscript.user.js"
-            download="open-xdownload.user.js"
+            href={`/api/extensions/userscript.user.js?lang=${i18n.language}`}
+            target="_blank"
+            rel="noreferrer"
             className="semi-button semi-button-light semi-button-primary semi-button-size-small"
           >
             <Download size={14} />

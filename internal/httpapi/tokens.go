@@ -1,10 +1,14 @@
 package httpapi
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/chenbin3625/open-Xdownload/internal/storage"
 )
@@ -57,178 +61,63 @@ func (s *Server) deleteAPIToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// userscriptPath is served without login: userscript managers fetch it themselves, for
+// installing and for updates, and have no session. The script holds no account data.
+const userscriptPath = "/api/extensions/userscript.user.js"
+
+//go:embed userscript.js
+var userscriptSource string
+
+// userscriptLanguage picks the language built into the script; "auto" follows the browser.
+func userscriptLanguage(r *http.Request) string {
+	switch requested := strings.ToLower(r.URL.Query().Get("lang")); {
+	case strings.HasPrefix(requested, "en"):
+		return "en"
+	case strings.HasPrefix(requested, "zh"):
+		return "zh"
+	default:
+		return "auto"
+	}
+}
+
 func (s *Server) serveUserscript(w http.ResponseWriter, r *http.Request) {
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
 		scheme = "https"
 	}
-	origin := fmt.Sprintf("%s://%s", scheme, r.Host)
-	script := fmt.Sprintf(`// ==UserScript==
-// @name         open-Xdownload Companion
-// @namespace    open-xdownload
-// @version      1.0.0
-// @description  One-click archive X tweets, threads, users & sync cookies to open-Xdownload
-// @match        https://x.com/*
-// @match        https://twitter.com/*
-// @grant        GM_xmlhttpRequest
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_registerMenuCommand
-// @grant        GM_cookie
-// @connect      *
-// ==/UserScript==
-
-(function () {
-  "use strict";
-  const DEFAULT_BASE = %q;
-
-  function getBase() {
-    return (GM_getValue("oxd_base_url", DEFAULT_BASE) || DEFAULT_BASE).replace(/\/+$/, "");
-  }
-  function getToken() {
-    return GM_getValue("oxd_api_token", "");
-  }
-  function ensureConfig() {
-    let base = getBase();
-    let token = getToken();
-    if (!token) {
-      base = window.prompt("open-Xdownload Server URL:", base) || base;
-      token = window.prompt("open-Xdownload API Token (oxd_...):", token) || "";
-      GM_setValue("oxd_base_url", base.trim());
-      GM_setValue("oxd_api_token", token.trim());
-    }
-    return { base: getBase(), token: getToken() };
-  }
-
-  function apiCall(path, method, payload, onDone) {
-    const { base, token } = ensureConfig();
-    if (!token) {
-      window.alert("请先在 open-Xdownload 系统配置中创建 API Token");
-      return;
-    }
-    GM_xmlhttpRequest({
-      method,
-      url: base + path,
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + token,
-      },
-      data: payload ? JSON.stringify(payload) : undefined,
-      onload(res) {
-        if (res.status >= 200 && res.status < 300) {
-          onDone(null, res.responseText);
-        } else {
-          onDone(new Error("HTTP " + res.status + ": " + res.responseText));
-        }
-      },
-      onerror(err) {
-        onDone(new Error("网络请求失败: " + JSON.stringify(err)));
-      },
-    });
-  }
-
-  function toast(msg) {
-    const el = document.createElement("div");
-    el.textContent = msg;
-    Object.assign(el.style, {
-      position: "fixed", right: "20px", bottom: "20px", zIndex: "999999",
-      background: "#111827", color: "#fff", padding: "10px 14px", borderRadius: "8px",
-      fontSize: "13px", boxShadow: "0 6px 20px rgba(0,0,0,0.3)",
-    });
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 3000);
-  }
-
-  function submitCurrentPage(kindOverride) {
-    const url = window.location.href;
-    let kind = kindOverride || "tweet_link";
-    let input = url;
-    if (!kindOverride) {
-      if (/\/status\/\d+/.test(url)) {
-        kind = "tweet_link";
-      } else if (/\/i\/lists\/\d+/.test(url)) {
-        kind = "list";
-      } else {
-        kind = "user";
-      }
-    }
-    apiCall("/api/jobs", "POST", { kind, input, archiveMode: "both" }, (err) => {
-      if (err) toast("归档失败: " + err.message);
-      else toast("已提交到 open-Xdownload (" + kind + ")");
-    });
-  }
-
-  function syncCookies() {
-    if (typeof GM_cookie === "undefined" || !GM_cookie.list) {
-      window.alert("当前脚本管理器不支持 GM_cookie（需 Tampermonkey Beta 或支持 GM_cookie 的管理器）。请从开发者工具复制 auth_token 和 ct0。");
-      return;
-    }
-    GM_cookie.list({ domain: ".x.com" }, (cookies, err) => {
-      if (err || !cookies) {
-        toast("读取 Cookie 失败");
-        return;
-      }
-      const auth = cookies.find((c) => c.name === "auth_token");
-      const ct0 = cookies.find((c) => c.name === "ct0");
-      if (!auth || !ct0) {
-        toast("未找到 auth_token 或 ct0，请确认已登录 X");
-        return;
-      }
-      const cookieStr = "auth_token=" + auth.value + "; ct0=" + ct0.value;
-      apiCall("/api/x-accounts", "POST", { cookie: cookieStr }, (apiErr) => {
-        if (apiErr) toast("同步 Cookie 失败: " + apiErr.message);
-        else toast("X Cookie 已同步到 open-Xdownload 账号池");
-      });
-    });
-  }
-
-  GM_registerMenuCommand("配置服务器与 API Token", () => {
-    const base = window.prompt("open-Xdownload Server URL:", getBase());
-    if (base !== null) GM_setValue("oxd_base_url", base.trim());
-    const token = window.prompt("open-Xdownload API Token (oxd_...):", getToken());
-    if (token !== null) GM_setValue("oxd_api_token", token.trim());
-  });
-  GM_registerMenuCommand("归档当前页面到 open-Xdownload", () => submitCurrentPage());
-  GM_registerMenuCommand("归档当前长串 (Thread)", () => submitCurrentPage("thread"));
-  GM_registerMenuCommand("同步当前 X Cookie 到账号池", syncCookies);
-
-  // 在每条推文底部注入快捷归档按钮
-  const observer = new MutationObserver(() => {
-    document.querySelectorAll('article[data-testid="tweet"]').forEach((article) => {
-      if (article.dataset.oxdBound) return;
-      article.dataset.oxdBound = "1";
-      const link = article.querySelector('a[href*="/status/"]');
-      const group = article.querySelector('[role="group"]');
-      if (!link || !group) return;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = "归档";
-      btn.title = "发送到 open-Xdownload（按住 Shift 归档完整长串）";
-      Object.assign(btn.style, {
-        marginLeft: "8px", padding: "2px 8px", borderRadius: "999px",
-        border: "1px solid currentColor", background: "transparent",
-        color: "inherit", fontSize: "12px", cursor: "pointer", opacity: "0.75",
-      });
-      btn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const tweetURL = new URL(link.getAttribute("href"), window.location.origin).toString();
-        const kind = e.shiftKey ? "thread" : "tweet_link";
-        apiCall("/api/jobs", "POST", { kind, input: tweetURL, archiveMode: "both" }, (err) => {
-          if (err) toast("归档失败: " + err.message);
-          else toast(e.shiftKey ? "长串归档任务已入队" : "推文归档任务已入队");
-        });
-      });
-      group.appendChild(btn);
-    });
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-})();
-`, origin)
+	base := scheme + "://" + r.Host
+	origin, err := json.Marshal(base)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	script := strings.NewReplacer(
+		"\r\n", "\n",
+		"__OXD_BASE__", string(origin),
+		"__OXD_SCRIPT_URL__", base+userscriptPath+"?lang="+userscriptLanguage(r),
+		"__OXD_LANG__", `"`+userscriptLanguage(r)+`"`,
+	).Replace(userscriptSource)
 
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="open-xdownload.user.js"`)
-	_, _ = w.Write([]byte(script))
+	// Inline: userscript managers then offer to install the script.
+	w.Header().Set("Content-Disposition", `inline; filename="open-xdownload.user.js"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(asciiScript(script)))
+}
+
+// asciiScript writes everything outside ASCII as JavaScript escapes, so that copying the
+// script or reading it with the wrong charset cannot damage it.
+func asciiScript(source string) string {
+	var out strings.Builder
+	out.Grow(len(source))
+	for _, unit := range utf16.Encode([]rune(source)) {
+		if unit < utf8.RuneSelf {
+			out.WriteByte(byte(unit))
+		} else {
+			fmt.Fprintf(&out, `\u%04x`, unit)
+		}
+	}
+	return out.String()
 }
 
 func writeStorageError(w http.ResponseWriter, err error) {
