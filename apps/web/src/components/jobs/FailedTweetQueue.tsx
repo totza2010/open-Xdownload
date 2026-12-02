@@ -1,3 +1,4 @@
+import { localizeBackend, localizeTitle } from "../../lib/backendText";
 import { t, useTranslation } from "../../lib/i18n";
 import { AlertCircle, RotateCcw, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +69,7 @@ export function FailedTweetQueue({ total }: { total: number }) {
       refreshFailedTweets();
       toast.success({
         message: t("失败推文已加入重试"),
-        description: job.title || t("已创建重试任务"),
+        description: localizeTitle(job.title) || t("已创建重试任务"),
       });
     },
     onError: notifyError(t("重试失败")),
@@ -180,7 +181,7 @@ export function FailedTweetQueue({ total }: { total: number }) {
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-fg truncate">
-                        {item.jobTitle || item.tweetId}
+                        {localizeTitle(item.jobTitle) || item.tweetId}
                       </span>
                       <Tag tone="neutral" size="sm">
                         {item.userScreenName ? `@${item.userScreenName}` : item.userId || t("未知用户")}
@@ -188,10 +189,10 @@ export function FailedTweetQueue({ total }: { total: number }) {
                     </div>
                     <Typography.Text
                       type="danger"
-                      title={item.error}
+                      title={localizeBackend(item.error)}
                       className="block max-w-full truncate text-xs"
                     >
-                      {item.error || t("未知错误")}
+                      {localizeBackend(item.error) || t("未知错误")}
                     </Typography.Text>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-fg-subtle">
                       <span className="tabular-nums">{t("推文 ")}{item.tweetId}</span>

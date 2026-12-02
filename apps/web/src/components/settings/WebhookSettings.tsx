@@ -1,3 +1,4 @@
+import { localizeBackend } from "../../lib/backendText";
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Pencil, Plus, Send, Trash2 } from "lucide-react";
@@ -195,7 +196,7 @@ export function WebhookSettings() {
                   ))}
                   {wh.lastSentAt && <span>· {formatDateTime(wh.lastSentAt)}</span>}
                 </div>
-                {wh.lastError && <div className="text-xs text-danger break-all">{wh.lastError}</div>}
+                {wh.lastError && <div className="text-xs text-danger break-all">{localizeBackend(wh.lastError)}</div>}
               </div>
               <div className="flex items-center gap-2">
                 <Switch

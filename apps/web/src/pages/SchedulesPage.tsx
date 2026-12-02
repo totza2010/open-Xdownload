@@ -1,3 +1,4 @@
+import { localizeBackend, localizeTitle } from "../lib/backendText";
 import { t, useTranslation } from "../lib/i18n";
 import { Clock, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -293,7 +294,7 @@ export function SchedulesPage({
                   type="button"
                   onClick={() => setDetailId(schedule.id)}
                 >
-                  {schedule.name}
+                  {localizeTitle(schedule.name)}
                 </button>
                 <div className="text-xs text-fg-muted">
                   {schedule.items.length} {t("个目标")} ·{" "}
@@ -311,7 +312,7 @@ export function SchedulesPage({
                     : t("从未")}
                 </span>
                 {runStatus && <Tag tone={runStatus.tone}>{runStatus.label}</Tag>}
-                {schedule.lastRunStatus === "failed" && schedule.lastRunMessage && <span className="text-xs text-danger break-words">{schedule.lastRunMessage}</span>}
+                {schedule.lastRunStatus === "failed" && schedule.lastRunMessage && <span className="text-xs text-danger break-words">{localizeBackend(schedule.lastRunMessage)}</span>}
               </div>
               <span className="text-sm tabular-nums">
                 {formatScheduleFrequency(schedule)}
@@ -336,7 +337,7 @@ export function SchedulesPage({
                   }
                   onChange={() => toggle.mutate(schedule)}
                   aria-label={t("切换计划 {{value0}} 状态", {
-                    value0: schedule.name,
+                    value0: localizeTitle(schedule.name),
                   })}
                 />
                 <span className="text-xs text-fg-muted">
@@ -349,7 +350,7 @@ export function SchedulesPage({
                     theme="borderless"
                     type="tertiary"
                     icon={<Pencil size={16} />}
-                    aria-label={`${t("编辑计划")} ${schedule.name}`}
+                    aria-label={`${t("编辑计划")} ${localizeTitle(schedule.name)}`}
                     disabled={toggle.isPending || save.isPending}
                     onClick={() =>
                       setEditing({
@@ -364,7 +365,7 @@ export function SchedulesPage({
                   theme="borderless"
                   type="tertiary"
                   title={t("立即执行")}
-                  aria-label={`${t("立即执行")} ${schedule.name}`}
+                  aria-label={`${t("立即执行")} ${localizeTitle(schedule.name)}`}
                   disabled={run.isPending}
                   aria-busy={run.isPending && run.variables === schedule.id}
                   loading={run.isPending && run.variables === schedule.id}
@@ -375,7 +376,7 @@ export function SchedulesPage({
                   title={t("删除定时计划")}
                   description={t(
                     "确定删除计划 “{{value0}}”？已下载的媒体文件不受影响。",
-                    { value0: schedule.name },
+                    { value0: localizeTitle(schedule.name) },
                   )}
                   onConfirm={() => { if (!remove.isPending) remove.mutate(schedule.id); }}
                 >
@@ -398,7 +399,7 @@ export function SchedulesPage({
       <Drawer
         open={Boolean(detail)}
         onClose={() => setDetailId(null)}
-        title={detail?.name}
+        title={localizeTitle(detail?.name)}
         width="36rem"
       >
         {detail && (
@@ -421,7 +422,7 @@ export function SchedulesPage({
               </dd>
               <dt>{t("时区")}</dt>
               <dd>{detail.timezone || timeZone}</dd>
-              {detail.lastRunMessage && <><dt>{t("执行摘要")}</dt><dd className={detail.lastRunStatus === "failed" ? "text-danger" : undefined}>{detail.lastRunMessage}</dd></>}
+              {detail.lastRunMessage && <><dt>{t("执行摘要")}</dt><dd className={detail.lastRunStatus === "failed" ? "text-danger" : undefined}>{localizeBackend(detail.lastRunMessage)}</dd></>}
             </dl>
             <h2 className="text-sm font-semibold text-fg">
               {t("目标清单")} ({detail.items.length})

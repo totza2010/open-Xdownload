@@ -61,7 +61,7 @@ func (s *Server) serveTweetRSS(w http.ResponseWriter, r *http.Request) {
 		scheme = "https"
 	}
 	origin := fmt.Sprintf("%s://%s", scheme, r.Host)
-	title := "open-Xdownload 推文归档"
+	title := exportLabelsFor(r).title
 	if filter.Author != "" {
 		title = fmt.Sprintf("@%s · open-Xdownload", strings.TrimPrefix(filter.Author, "@"))
 	}

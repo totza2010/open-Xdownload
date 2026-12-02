@@ -1,4 +1,5 @@
-import { t } from "./i18n";
+import i18n, { t } from "./i18n";
+import { localizeBackend } from "./backendText";
 import type { Job } from "./api";
 
 export interface AggregatedErrorGroup {
@@ -23,7 +24,8 @@ export function parseAggregatedErrors(errorText?: string): AggregatedErrorGroup[
     return [];
   }
 
-  const raw = errorText.trim();
+  // X error payloads may end with a newline; keep the hint that follows on the same line.
+  const raw = errorText.trim().replace(/\s*\n\s*(?=；)/g, "");
 
   // 1. 先根据换行符切分行
   let rawLines: string[];
@@ -86,8 +88,8 @@ export function parseAggregatedErrors(errorText?: string): AggregatedErrorGroup[
       } else {
         const group: AggregatedErrorGroup = {
           id: `err-${groups.length + 1}`,
-          reason,
-          action: action || undefined,
+          reason: localizeBackend(reason),
+          action: localizeBackend(action) || undefined,
           targets,
           count,
         };
@@ -135,8 +137,8 @@ export function parseAggregatedErrors(errorText?: string): AggregatedErrorGroup[
     } else {
       const group: AggregatedErrorGroup = {
         id: `err-${groups.length + 1}`,
-        reason,
-        action: action || undefined,
+        reason: localizeBackend(reason),
+        action: localizeBackend(action) || undefined,
         targets: target ? [target] : [],
         count: 1,
       };
@@ -183,17 +185,17 @@ export function getJobProgressDisplay(job: Job): {
     job.status === "downloading" ||
     job.status === "resolving"
   ) {
-    const msg = job.message || t("执行中...");
+    const msg = localizeBackend(job.message) || t("执行中...");
     return { displayMsg: msg, tooltip: msg, hasError: false };
   }
 
   if (job.status === "completed" && !job.error) {
-    const msg = job.message || t("已完成");
+    const msg = localizeBackend(job.message) || t("已完成");
     return { displayMsg: msg, tooltip: msg, hasError: false };
   }
 
   if (job.status === "canceled") {
-    const msg = job.message || t("已取消");
+    const msg = localizeBackend(job.message) || t("已取消");
     return { displayMsg: msg, tooltip: msg, hasError: false };
   }
 
@@ -201,14 +203,14 @@ export function getJobProgressDisplay(job: Job): {
 
   // 无可解析的错误组
   if (groups.length === 0) {
-    const msg = job.error || job.message || (isFailed ? t("任务失败") : t("执行中..."));
+    const msg = localizeBackend(job.error || job.message) || (isFailed ? t("任务失败") : t("执行中..."));
     return { displayMsg: msg, tooltip: msg, hasError };
   }
 
   // 单一错误且仅针对单个目标/单次
   if (groups.length === 1 && !groups[0].countUnit && groups[0].count <= 1 && groups[0].targets.length <= 1) {
-    const msg = groups[0].reason || job.error || (isFailed ? t("任务失败") : t("部分异常"));
-    const tooltip = job.message && job.message !== msg ? t("{{value0}}\n状态: {{value1}}", { value0: msg, value1: job.message }) : msg;
+    const msg = groups[0].reason || localizeBackend(job.error) || (isFailed ? t("任务失败") : t("部分异常"));
+    const tooltip = job.message && job.message !== msg ? t("{{value0}}\n状态: {{value1}}", { value0: msg, value1: localizeBackend(job.message) }) : msg;
     return { displayMsg: msg, tooltip, hasError };
   }
 
@@ -224,12 +226,12 @@ export function getJobProgressDisplay(job: Job): {
 
   const tooltipLines: string[] = [];
   if (job.message) {
-    tooltipLines.push(job.message);
+    tooltipLines.push(localizeBackend(job.message));
   }
   for (const g of groups) {
     const targetsStr =
       g.targets.length > 0
-        ? ` (${g.targets.slice(0, 5).join("、")}${g.targets.length > 5 ? t(" 等") : ""})`
+        ? ` (${g.targets.slice(0, 5).join(i18n.language.startsWith("en") ? ", " : "、")}${g.targets.length > 5 ? t(" 等") : ""})`
         : "";
     tooltipLines.push(`• ${g.reason} [${g.count}${g.countUnit ? t("种") : t("项")}]${targetsStr}`);
   }

@@ -1,3 +1,4 @@
+import { localizeBackend } from "../../lib/backendText";
 import { t, useTranslation } from "../../lib/i18n";
 import {
   AlertCircle,
@@ -106,7 +107,7 @@ function removePendingId(setter: React.Dispatch<React.SetStateAction<Set<number>
 }
 
 export function XAccountsSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
@@ -163,7 +164,7 @@ export function XAccountsSettings() {
       } else {
         toast.warning({
           message: t("账号检测未通过"),
-          description: result.error ?? result.account.errorMsg,
+          description: localizeBackend(result.error ?? result.account.errorMsg),
         });
       }
       void refresh();
@@ -373,7 +374,7 @@ export function XAccountsSettings() {
           <Tag tone={account.active ? "success" : "danger"} size="sm">
             {account.active ? t("启用") : t("停用")}
           </Tag>
-          {account.errorMsg && <p className="x-account-error">{account.errorMsg}</p>}
+          {account.errorMsg && <p className="x-account-error">{localizeBackend(account.errorMsg)}</p>}
         </div>
       ),
     },
@@ -394,7 +395,7 @@ export function XAccountsSettings() {
                 className="x-account-lock"
                 title={
                   lock.reason
-                    ? `${formatDateTime(lock.until)} · ${lock.reason}`
+                    ? `${formatDateTime(lock.until)} · ${localizeBackend(lock.reason)}`
                     : formatDateTime(lock.until)
                 }
               >
@@ -698,7 +699,7 @@ export function XAccountsSettings() {
                 message={t("已导入 {{value0}} 个账号", { value0: importResult.created.length })}
                 description={
                   importResult.created.length > 0
-                    ? importResult.created.map(accountLabel).join("、")
+                    ? importResult.created.map(accountLabel).join(i18n.language.startsWith("en") ? ", " : "、")
                     : undefined
                 }
               />
@@ -713,7 +714,7 @@ export function XAccountsSettings() {
                         <span className="font-semibold">
                           {t("第 {{value0}} 条", { value0: issue.index + 1 })}
                         </span>
-                        <span>{issue.reason}</span>
+                        <span>{localizeBackend(issue.reason)}</span>
                       </li>
                     ))}
                   </ul>

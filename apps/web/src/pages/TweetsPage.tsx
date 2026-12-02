@@ -123,7 +123,7 @@ function normalizeTweetPage(page: TweetPage | undefined): TweetPage | undefined 
 }
 
 export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: boolean }) {
-  useTranslation(); const client = useQueryClient();
+  const { i18n } = useTranslation(); const client = useQueryClient();
   const [filters, setFilters] = useState(readFilters);
   const [search, setSearch] = useState(filters.get("search") ?? "");
   const [author, setAuthor] = useState(filters.get("author") ?? "");
@@ -358,6 +358,7 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
     params.delete("page");
     params.delete("pageSize");
     params.set("format", format);
+    params.set("lang", i18n.language);
     return `/api/export/tweets?${params.toString()}`;
   };
   const rssUrl = useMemo(() => {
@@ -366,9 +367,10 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
     if (starredOnly) params.set("starred", "1");
     if (tagIdFilter) params.set("tagId", tagIdFilter);
     if (collectionIdFilter) params.set("collectionId", collectionIdFilter);
+    if (i18n.language.startsWith("en")) params.set("lang", "en");
     const qs = params.toString();
     return `${window.location.origin}/api/rss/tweets${qs ? `?${qs}` : ""}`;
-  }, [filters, starredOnly, tagIdFilter, collectionIdFilter]);
+  }, [filters, starredOnly, tagIdFilter, collectionIdFilter, i18n.language]);
 
   const previewRecord = preview?.tweet.downloads[preview.index];
   const previewVideo = previewRecord ? /\.(mp4|webm|mov|m4v|ogv)$/i.test(previewRecord.filePath) : false;

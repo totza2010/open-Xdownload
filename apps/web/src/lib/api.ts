@@ -1,3 +1,4 @@
+import { localizeBackend } from "./backendText";
 import { t } from "./i18n";
 import { invalidateSession, sessionRevision } from "./session";
 
@@ -715,7 +716,7 @@ export async function api<T>(path: string, init?: ApiInit): Promise<T> {
       const payload: { error?: string } | null = await response.json().catch(() => null);
       // 空串 error、{}、HTTP/2 下为空的 statusText 都要继续回退，保证提示里总有内容。
       const message =
-        (typeof payload?.error === "string" && payload.error) ||
+        (typeof payload?.error === "string" && localizeBackend(payload.error)) ||
         response.statusText ||
         t("请求失败 ({{value0}})", { value0: response.status });
       throw new ApiError(message, response.status);
@@ -1025,7 +1026,7 @@ export async function exportMediaZip(payload: {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    const msg = (typeof body?.error === "string" && body.error) || response.statusText || t("导出失败");
+    const msg = (typeof body?.error === "string" && localizeBackend(body.error)) || response.statusText || t("导出失败");
     throw new ApiError(msg, response.status);
   }
   return response.blob();

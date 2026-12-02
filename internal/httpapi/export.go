@@ -213,35 +213,59 @@ func (s *Server) exportTweets(w http.ResponseWriter, r *http.Request) {
 	case "markdown":
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="open-xdownload-tweets-%s.md"`, stamp))
-		_, _ = io.WriteString(w, renderTweetsMarkdown(allItems))
+		_, _ = io.WriteString(w, renderTweetsMarkdown(allItems, exportLabelsFor(r)))
 	case "html":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="open-xdownload-tweets-%s.html"`, stamp))
-		_, _ = io.WriteString(w, renderTweetsHTML(allItems))
+		_, _ = io.WriteString(w, renderTweetsHTML(allItems, exportLabelsFor(r)))
 	}
 }
 
-func renderTweetsMarkdown(tweets []storage.ArchivedTweet) string {
+// wantsEnglish reports whether the web UI asked for an English document.
+func wantsEnglish(r *http.Request) bool {
+	return strings.HasPrefix(strings.ToLower(r.URL.Query().Get("lang")), "en")
+}
+
+type exportLabels struct {
+	lang, title, heading, time, link, metrics, tags, poll, votes, mediaFile, original string
+}
+
+func exportLabelsFor(r *http.Request) exportLabels {
+	if wantsEnglish(r) {
+		return exportLabels{
+			lang: "en", title: "open-Xdownload Tweet Archive", heading: "X Tweet Archive Export",
+			time: "Time", link: "Link", metrics: "- **Engagement**: %d likes · %d reposts · %d replies · %d views\n",
+			tags: "Tags", poll: "Poll snapshot", votes: "- %s: %d votes\n", mediaFile: "Media file", original: "Original tweet",
+		}
+	}
+	return exportLabels{
+		lang: "zh-CN", title: "open-Xdownload 推文归档", heading: "X 推文归档导出",
+		time: "时间", link: "链接", metrics: "- **互动**: 赞 %d · 转发 %d · 回复 %d · 浏览 %d\n",
+		tags: "标签", poll: "投票快照", votes: "- %s: %d 票\n", mediaFile: "媒体文件", original: "原推文",
+	}
+}
+
+func renderTweetsMarkdown(tweets []storage.ArchivedTweet, labels exportLabels) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("generator: open-Xdownload\n")
 	b.WriteString("exported_at: " + time.Now().UTC().Format(time.RFC3339) + "\n")
 	b.WriteString("count: " + strconv.Itoa(len(tweets)) + "\n")
 	b.WriteString("---\n\n")
-	b.WriteString("# X 推文归档导出\n\n")
+	b.WriteString("# " + labels.heading + "\n\n")
 	for _, tw := range tweets {
 		b.WriteString(fmt.Sprintf("## %s (@%s)\n\n", tw.Author.Name, tw.Author.ScreenName))
-		b.WriteString(fmt.Sprintf("- **时间**: %s\n", tw.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC")))
-		b.WriteString(fmt.Sprintf("- **链接**: %s\n", tw.URL))
+		b.WriteString(fmt.Sprintf("- **%s**: %s\n", labels.time, tw.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC")))
+		b.WriteString(fmt.Sprintf("- **%s**: %s\n", labels.link, tw.URL))
 		if tw.Metrics != nil {
-			b.WriteString(fmt.Sprintf("- **互动**: 赞 %d · 转发 %d · 回复 %d · 浏览 %d\n", tw.Metrics.Likes, tw.Metrics.Retweets, tw.Metrics.Replies, tw.Metrics.Views))
+			b.WriteString(fmt.Sprintf(labels.metrics, tw.Metrics.Likes, tw.Metrics.Retweets, tw.Metrics.Replies, tw.Metrics.Views))
 		}
 		if len(tw.Tags) > 0 {
 			names := make([]string, len(tw.Tags))
 			for i, tg := range tw.Tags {
 				names[i] = "#" + tg.Name
 			}
-			b.WriteString("- **标签**: " + strings.Join(names, " ") + "\n")
+			b.WriteString("- **" + labels.tags + "**: " + strings.Join(names, " ") + "\n")
 		}
 		b.WriteString("\n")
 		if tw.Text != "" {
@@ -254,28 +278,28 @@ func renderTweetsMarkdown(tweets []storage.ArchivedTweet) string {
 			}
 		}
 		if tw.Poll != nil && len(tw.Poll.Choices) > 0 {
-			b.WriteString("**投票快照**:\n")
+			b.WriteString("**" + labels.poll + "**:\n")
 			for _, ch := range tw.Poll.Choices {
-				b.WriteString(fmt.Sprintf("- %s: %d 票\n", ch.Label, ch.Votes))
+				b.WriteString(fmt.Sprintf(labels.votes, ch.Label, ch.Votes))
 			}
 			b.WriteString("\n")
 		}
 		for _, dl := range tw.Downloads {
-			b.WriteString(fmt.Sprintf("- 媒体文件: `%s`\n", dl.FilePath))
+			b.WriteString(fmt.Sprintf("- %s: `%s`\n", labels.mediaFile, dl.FilePath))
 		}
 		b.WriteString("\n---\n\n")
 	}
 	return b.String()
 }
 
-func renderTweetsHTML(tweets []storage.ArchivedTweet) string {
+func renderTweetsHTML(tweets []storage.ArchivedTweet, labels exportLabels) string {
 	var b strings.Builder
-	b.WriteString(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>open-Xdownload 推文归档</title><style>
+	b.WriteString(`<!doctype html><html lang="` + labels.lang + `"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + labels.title + `</title><style>
 :root{color-scheme:light dark}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:780px;margin:0 auto;padding:24px 16px;line-height:1.6}
 article{border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px;padding:16px 20px;margin-bottom:16px}
 header{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:14px;opacity:.85}
 .body{white-space:pre-wrap;word-break:break-word;margin:8px 0}.meta{font-size:12px;opacity:.7;margin-top:8px}.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);margin-right:6px}
-</style></head><body><h1>open-Xdownload 推文归档</h1>`)
+</style></head><body><h1>` + labels.title + `</h1>`)
 	for _, tw := range tweets {
 		b.WriteString("<article><header><strong>")
 		b.WriteString(html.EscapeString(tw.Author.Name))
@@ -301,7 +325,7 @@ header{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;fon
 			b.WriteString(fmt.Sprintf("❤ %d · ↻ %d · 💬 %d · 👁 %d · ", tw.Metrics.Likes, tw.Metrics.Retweets, tw.Metrics.Replies, tw.Metrics.Views))
 		}
 		if tw.URL != "" {
-			b.WriteString(fmt.Sprintf(`<a href="%s" target="_blank" rel="noreferrer">原推文</a>`, html.EscapeString(tw.URL)))
+			b.WriteString(fmt.Sprintf(`<a href="%s" target="_blank" rel="noreferrer">%s</a>`, html.EscapeString(tw.URL), labels.original))
 		}
 		b.WriteString("</div></article>")
 	}

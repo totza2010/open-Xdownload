@@ -1,3 +1,4 @@
+import { localizeBackend, localizeTitle } from "../lib/backendText";
 import { t, useTranslation } from "../lib/i18n";
 import {
   Activity,
@@ -346,6 +347,7 @@ export const TaskCenterPage = React.memo(function TaskCenterPage({
           }
           return (
             (job.title || "").toLowerCase().includes(keyword) ||
+            (localizeTitle(job.title) || "").toLowerCase().includes(keyword) ||
             (job.input || "").toLowerCase().includes(keyword) ||
             String(job.id).includes(keyword) ||
             (job.error || "").toLowerCase().includes(keyword) ||
@@ -555,7 +557,7 @@ export const TaskCenterPage = React.memo(function TaskCenterPage({
       void invalidateWorkbenchQueries(queryClient);
       toast.success({
         message: t("已创建重试任务"),
-        description: newJob.title || t("失败推文已重新加入执行队列"),
+        description: localizeTitle(newJob.title) || t("失败推文已重新加入执行队列"),
       });
     },
     onError: notifyError(t("重试失败")),
@@ -1167,7 +1169,7 @@ export const TaskCenterPage = React.memo(function TaskCenterPage({
             footer={paginationFooter}
           />
       )}
-      <Drawer open={Boolean(detailJob)} onClose={closeJobDetails} width="min(100vw, 860px)" title={detailJob?.title || t("任务详情")} className="task-detail-drawer">
+      <Drawer open={Boolean(detailJob)} onClose={closeJobDetails} width="min(100vw, 860px)" title={localizeTitle(detailJob?.title) || t("任务详情")} className="task-detail-drawer">
         {detailJob && <>
           <div className="task-detail-summary">
             <JobProgress job={detailJob} />
@@ -1192,8 +1194,8 @@ const JobTitleCell = React.memo(function JobTitleCell({ job, pinned = false, onO
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           {pinned && <Tag tone="warning" size="sm">{t("已置顶")}</Tag>}
-          <button type="button" className="task-title-link" onClick={() => onOpenDetails(job.id)} title={job.title || kindLabel(job.kind)}>
-            {job.title || kindLabel(job.kind)}
+          <button type="button" className="task-title-link" onClick={() => onOpenDetails(job.id)} title={localizeTitle(job.title) || kindLabel(job.kind)}>
+            {localizeTitle(job.title) || kindLabel(job.kind)}
           </button>
         </div>
         <div className="truncate text-xs text-fg-muted" title={job.input}>
@@ -1276,7 +1278,7 @@ const MobileJobCard = React.memo(function MobileJobCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {pinned && <Tag tone="warning" size="sm">{t("已置顶")}</Tag>}
-              <h2 className="break-words text-sm font-semibold text-fg">{job.title || kindLabel(job.kind)}</h2>
+              <h2 className="break-words text-sm font-semibold text-fg">{localizeTitle(job.title) || kindLabel(job.kind)}</h2>
             </div>
             <p className="mt-1 break-all text-xs text-fg-muted">{job.input}</p>
           </div>
@@ -1326,8 +1328,8 @@ function JobErrorAlert({ job }: { job: Job }) {
     const textToCopy = [
       t("任务 ID: #{{value0}}", { value0: job.id }),
       t("任务状态: {{value0}}", { value0: job.status }),
-      job.message ? t("状态描述: {{value0}}", { value0: job.message }) : "",
-      job.error ? t("错误详情:\n{{value0}}", { value0: job.error }) : "",
+      job.message ? t("状态描述: {{value0}}", { value0: localizeBackend(job.message) }) : "",
+      job.error ? t("错误详情:\n{{value0}}", { value0: localizeBackend(job.error) }) : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -1371,7 +1373,7 @@ function JobErrorAlert({ job }: { job: Job }) {
         <div className="mt-2 space-y-2.5">
           {groups.length === 0 ? (
             <div className="font-mono text-xs text-danger-strong font-medium break-all">
-              {job.error || job.message || t("未知异常，任务未能成功完成")}
+              {localizeBackend(job.error || job.message) || t("未知异常，任务未能成功完成")}
             </div>
           ) : (
             <div className="space-y-2">
@@ -1448,7 +1450,7 @@ function JobErrorAlert({ job }: { job: Job }) {
           {job.message && (
             <div className="flex min-w-0 flex-wrap items-start gap-1.5 border-t border-danger/15 pt-1 text-xs text-fg-muted">
               <span className="shrink-0 font-semibold text-fg-subtle">{t("状态概况:")}</span>
-              <span className="min-w-0 break-all">{job.message}</span>
+              <span className="min-w-0 break-all">{localizeBackend(job.message)}</span>
             </div>
           )}
         </div>
@@ -1574,7 +1576,7 @@ function ExpandedJobDetails({
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="font-semibold text-danger-strong break-all">
-                {item.error || t("媒体下载失败")}
+                {localizeBackend(item.error) || t("媒体下载失败")}
               </div>
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-fg-muted">
                 <span
@@ -1679,7 +1681,7 @@ function ExpandedJobDetails({
         value={activeTab}
         onChange={handleTabChange}
         items={[
-          { key: "overview", label: t("概览"), children: <div className="space-y-3"><p className="text-xs text-fg-muted">{job.message || t("暂无状态说明")}</p>{hasJobError ? <JobErrorAlert job={job} /> : <Empty description={t("任务未报告错误")} />}</div> },
+          { key: "overview", label: t("概览"), children: <div className="space-y-3"><p className="text-xs text-fg-muted">{localizeBackend(job.message) || t("暂无状态说明")}</p>{hasJobError ? <JobErrorAlert job={job} /> : <Empty description={t("任务未报告错误")} />}</div> },
           { key: "files", label: <span className="flex items-center gap-1.5"><span>{t("文件列表")}</span><Tag tone="success" size="sm" className="tabular-nums">{downloads.length}</Tag></span>, children: renderFilesContent() },
           { key: "errors", label: <span className="flex items-center gap-1.5"><span className={failed.length || hasJobError ? "text-danger" : ""}>{t("错误与日志")}</span>{(failed.length > 0 || hasJobError) && <Tag tone="danger" size="sm" className="tabular-nums">{failed.length || 1}</Tag>}</span>, children: renderErrorsContent() },
         ]}
