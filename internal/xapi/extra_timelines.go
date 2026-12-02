@@ -34,8 +34,12 @@ func extractGenericTimelineTweets(payload []byte, instructionPaths ...string) ([
 		}
 		tweets := []gjson.Result{}
 		next := ""
+		recognized := len(instructions.Array()) == 0
 		for _, instruction := range instructions.Array() {
-			kind := instruction.Get("__typename").String()
+			kind := timelineKind(instruction, "type")
+			if strings.HasPrefix(kind, "Timeline") {
+				recognized = true
+			}
 			switch kind {
 			case "TimelineAddEntries", "TimelineReplaceEntry", "TimelinePinEntry":
 				entries := instruction.Get("entries").Array()
@@ -44,7 +48,7 @@ func extractGenericTimelineTweets(payload []byte, instructionPaths ...string) ([
 				}
 				for _, entry := range entries {
 					content := entry.Get("content")
-					entryType := content.Get("__typename").String()
+					entryType := timelineKind(content, "entryType")
 					switch entryType {
 					case "TimelineTimelineCursor":
 						if strings.EqualFold(content.Get("cursorType").String(), "bottom") ||
@@ -88,9 +92,21 @@ func extractGenericTimelineTweets(payload []byte, instructionPaths ...string) ([
 				}
 			}
 		}
+		if !recognized {
+			return nil, "", fmt.Errorf("无法识别 timeline 结构（instructions 无已知类型，path=%s）", path)
+		}
 		return tweets, next, nil
 	}
 	return nil, "", errors.New("未在 X 接口响应中找到有效时间线结构")
+}
+
+// timelineKind reads the type of a timeline node. Relay responses only carry
+// __typename, while the classic endpoints (Bookmarks, Likes, ...) use type/entryType.
+func timelineKind(node gjson.Result, classicField string) string {
+	if kind := node.Get("__typename").String(); kind != "" {
+		return kind
+	}
+	return node.Get(classicField).String()
 }
 
 func walkGenericTweetTimeline(

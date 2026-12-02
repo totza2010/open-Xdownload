@@ -411,6 +411,10 @@ func (m *Manager) runTimelineStreamJob(
 	if walkErr != nil {
 		state.Status = "failed"
 		state.Error = walkErr.Error()
+		if xapi.IsInvalidTimelineCursor(walkErr) {
+			// Start over next time instead of failing on the same stale cursor again.
+			state.Cursor = ""
+		}
 		_ = m.store.SaveTweetSync(saveCtx, state)
 		if m.jobCanceled(ctx, saveCtx, job.ID) {
 			m.handleInterrupt(ctx, saveCtx, job)

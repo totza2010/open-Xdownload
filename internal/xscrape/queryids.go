@@ -63,6 +63,40 @@ type queryIDTable struct {
 	discovering   bool
 	lastSucceeded bool
 	done          chan struct{}
+	// rejected holds ids X answered 404 for; see advance.
+	rejected map[string]bool
+}
+
+// advance marks failedID as rejected and moves the operation to its next known id.
+// It reports whether another id is worth trying. Once every id was rejected the
+// list starts over, so a later job can try again.
+func (t *queryIDTable) advance(operation, failedID string) bool {
+	fallbacks := xapi.FallbackQueryIDs[operation]
+	if len(fallbacks) == 0 || envQueryIDOverride(operation) {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.rejected == nil {
+		t.rejected = map[string]bool{}
+	}
+	if t.ids == nil {
+		t.ids = map[string]string{}
+	}
+	t.rejected[failedID] = true
+	candidates := append([]string{builtinQueryIDs[operation]}, fallbacks...)
+	for _, candidate := range candidates {
+		if !t.rejected[candidate] {
+			t.ids[operation] = candidate
+			return true
+		}
+	}
+	for _, candidate := range candidates {
+		delete(t.rejected, candidate)
+	}
+	delete(t.rejected, failedID)
+	delete(t.ids, operation)
+	return false
 }
 
 func queryIDRefreshCooldown(ids map[string]string, err error) time.Duration {

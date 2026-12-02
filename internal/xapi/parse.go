@@ -45,7 +45,7 @@ func (e *HTTPError) Error() string {
 	if e.Payload == "" {
 		return fmt.Sprintf("X API 请求失败: HTTP %d", e.StatusCode)
 	}
-	return fmt.Sprintf("X API 请求失败: HTTP %d %s", e.StatusCode, e.Payload)
+	return fmt.Sprintf("X API 请求失败: HTTP %d %s", e.StatusCode, strings.TrimSpace(e.Payload))
 }
 
 // 限流/账号锁定的 API 错误码：即使 data 非空也必须上报，不能当成可容忍的 partial error。

@@ -426,6 +426,7 @@ func (s *source) executeAccountRequest(ctx context.Context, account storage.XAcc
 
 	attempt := 0
 	retried404 := false
+	fallbackTries := 0
 	for {
 		if err := e.pace(ctx, slot, proxy); err != nil {
 			return nil, err
@@ -534,6 +535,11 @@ func (s *source) executeAccountRequest(ctx context.Context, account storage.XAcc
 				if tidInvalidated || refreshed || e.queryIDs.rewrite(path) != rewritten {
 					continue
 				}
+			}
+			if failedID, operation, ok := splitGraphQLPath(rewritten); ok &&
+				fallbackTries < len(xapi.FallbackQueryIDs[operation]) && e.queryIDs.advance(operation, failedID) {
+				fallbackTries++
+				continue
 			}
 			return nil, fmt.Errorf("%w: %w", xapi.ErrQueryIDStale, httpErr)
 
