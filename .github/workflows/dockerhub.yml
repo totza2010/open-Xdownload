@@ -29,6 +29,8 @@ jobs:
   # now only built once the CI workflow for this exact commit reports success.
   ci-gate:
     name: CI gate
+    # Forks have no Docker Hub credentials; they publish to ghcr.io (ghcr.yml).
+    if: github.repository == 'chenbin3625/open-Xdownload'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
