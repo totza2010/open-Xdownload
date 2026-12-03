@@ -3,6 +3,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/reac
 import { AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, ExternalLink, Eye, FileText, Film, Image as ImageIcon, Images, Loader2, Search, XCircle } from "lucide-react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
 import { PreviewAccounts, PreviewProfileCard, previewAccountsKey } from "../components/preview/PreviewAccounts";
+import { SharedPost, type SharedPostLink } from "../components/preview/SharedPost";
 import { AuthorMenu } from "../components/tweets/AuthorMenu";
 import { TweetText } from "../components/tweets/TweetCard";
 import { formatDateTime, getErrorMessage } from "../components/common/CommonUI";
@@ -31,6 +32,7 @@ import {
   loadMorePreview,
   recheckPreview,
   matchesType,
+  parseSharedLink,
   previewKinds,
   selectRange,
   startPreview,
@@ -92,11 +94,25 @@ function saveTileSize(value: TileSize) {
 const typeFilters: PreviewFilter[] = ["all", "photo", "video", "animated_gif", "text"];
 const needsInput = (kind: PreviewKind) => kind === "user_media" || kind === "user_tweets";
 
-function readRequest(): { kind: PreviewKind; input: string } | null {
+// What the address asks for: a list (?kind=&input=), or a link shared from the X app
+// (the installed app's share target sends ?shared_url=&shared_text=&shared_title=).
+function readRequest(): { request: { kind: PreviewKind; input: string } | null; post: SharedPostLink | null } {
   const params = new URLSearchParams(window.location.search);
+  if (["shared_url", "shared_text", "shared_title"].some((name) => params.has(name))) {
+    const shared = parseSharedLink(params.get("shared_url"), params.get("shared_text"), params.get("shared_title"));
+    const request = shared?.type === "list" ? { kind: shared.kind, input: shared.input } : null;
+    window.history.replaceState(null, "", request ? `/preview?${new URLSearchParams({ kind: request.kind, ...(request.input ? { input: request.input } : {}) })}` : "/preview");
+    sharedLaunch = shared?.type === "post" ? shared : null;
+    return { request, post: sharedLaunch };
+  }
   const kind = params.get("kind") as PreviewKind;
-  return previewKinds.includes(kind) ? { kind, input: params.get("input") ?? "" } : null;
+  return { request: previewKinds.includes(kind) ? { kind, input: params.get("input") ?? "" } : null, post: sharedLaunch };
 }
+
+// The page can mount again while the app signs in (a launch from another app comes without
+// the session cookie), after the first mount already cleaned the URL: the shared post is
+// kept here until it is closed.
+let sharedLaunch: SharedPostLink | null = null;
 
 /** The highest quality MP4: browsers cannot play the HLS playlists X also lists. */
 function playableUrl(media: Media) {
@@ -111,7 +127,13 @@ const thumbnailOf = (media?: Media) => smallTwimgUrl(media?.previewUrl || media?
 export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?: boolean }) {
   const { i18n } = useTranslation();
   const client = useQueryClient();
-  const request = useMemo(readRequest, []);
+  const opened = useMemo(readRequest, []);
+  const request = opened.request;
+  const [sharedPost, setSharedPostState] = useState<SharedPostLink | null>(opened.post);
+  const setSharedPost = useCallback((post: SharedPostLink | null) => {
+    sharedLaunch = post;
+    setSharedPostState(post);
+  }, []);
   // Kept in the query cache so a visit to another page does not lose the list.
   const { data: state } = useQuery<PreviewState>({ queryKey: previewStateKey, queryFn: skipToken, gcTime: Infinity, staleTime: Infinity });
   const setState = useCallback(
@@ -264,6 +286,18 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
+    // A pasted X link (the way in on phones that cannot share to the app) opens what it points at.
+    const link = /(?:x|twitter)\.com\//i.test(input) ? parseSharedLink(input) : null;
+    if (link?.type === "post") {
+      setSharedPost(link);
+      setInput("");
+      return;
+    }
+    if (link) {
+      setInput(link.input);
+      openPreview(link.kind, link.input);
+      return;
+    }
     const next = { kind, input: input.trim() };
     if (needsInput(kind) && !next.input) return;
     openPreview(next.kind, next.input);
@@ -309,6 +343,17 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
           {t("preview.fetch")}
         </Button>
       </form>
+
+      {sharedPost && (
+        <SharedPost
+          post={sharedPost}
+          onClose={() => setSharedPost(null)}
+          onPreview={(screenName) => {
+            setSharedPost(null);
+            openPreview("user_media", screenName);
+          }}
+        />
+      )}
 
       {error && (
         <Alert

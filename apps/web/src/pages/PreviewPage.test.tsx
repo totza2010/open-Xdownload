@@ -198,6 +198,40 @@ it("opens the requested preview from a link", async () => {
   expect(calls[0].body).toEqual({ kind: "user_media", input: "alice" });
 });
 
+it("opens a profile shared from the X app", async () => {
+  window.history.replaceState(null, "", "/preview?shared_text=" + encodeURIComponent("Check out https://x.com/alice?s=09"));
+  renderPage();
+  await screen.findByRole("checkbox", { name: /post 1/ });
+  expect(calls[0].body).toEqual({ kind: "user_media", input: "alice" });
+  expect(window.location.search).toBe("?kind=user_media&input=alice");
+});
+
+it("offers to archive a post shared from the X app", async () => {
+  window.history.replaceState(null, "", "/preview?shared_url=" + encodeURIComponent("https://x.com/bob/status/555?s=20"));
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Archive this post" }));
+  await waitFor(() => expect(calls.some((call) => call.path === "/api/jobs" && call.method === "POST")).toBe(true));
+  const job = calls.find((call) => call.path === "/api/jobs" && call.method === "POST");
+  expect(job?.body).toMatchObject({ kind: "tweet_link", input: "https://x.com/bob/status/555" });
+  expect(window.location.search).toBe("");
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("button", { name: "Archive this post" })).toBeNull();
+});
+
+// Opened from another app, the page mounts again once the app has signed in; by then the
+// first mount has already cleaned the URL.
+it("keeps a shared post when the page mounts again", async () => {
+  window.history.replaceState(null, "", "/preview?shared_text=" + encodeURIComponent("https://x.com/bob/status/556"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const first = renderWithProviders(<QueryClientProvider client={client}><PreviewPage /></QueryClientProvider>);
+  await screen.findByRole("button", { name: "Archive this post" });
+  first.unmount();
+  expect(window.location.search).toBe("");
+  renderPage();
+  expect(await screen.findByRole("button", { name: "Archive this post" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+});
+
 it("matches accounts across spellings and selects ranges", () => {
   expect(["@Alice", "https://x.com/alice/media?x=1", "twitter.com/ALICE"].map(normalizeUserTarget)).toEqual(["alice", "alice", "alice"]);
   expect(schedulesForUser([schedule(1, "a", ["https://x.com/Alice"]), schedule(2, "b", ["1"]), schedule(3, "c", ["bob"])], "alice", "1").map((item) => item.id)).toEqual([1, 2]);

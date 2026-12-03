@@ -574,3 +574,53 @@
     width: 100%;
   }
 }
+
+/* A post shared from the X app (or pasted): what to do with it. */
+.preview-shared {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--semi-border-radius-medium);
+  background: var(--surface-muted);
+}
+
+.preview-shared-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.preview-shared-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-shared-head > :last-child {
+  margin-left: auto;
+}
+
+.preview-shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-shared-schedule {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--semi-border-radius-medium);
+  color: var(--fg);
+}

@@ -1111,7 +1111,7 @@
   "preview.kind.user_media": "User media",
   "preview.kind.user_tweets": "User posts",
   "preview.user": "User",
-  "preview.userPlaceholder": "@username or profile URL",
+  "preview.userPlaceholder": "@username, profile or post link",
   "preview.likesPlaceholder": "Leave empty for my likes",
   "preview.fetch": "Preview",
   "preview.failed": "Preview failed",
@@ -1212,5 +1212,14 @@
   "preview.refreshFailed": "Could not check for new posts: {{reason}}",
   "preview.recheck": "Check the whole list again",
   "preview.recheckConfirm": "This reads the whole list again from the top to find posts that are no longer on X. A long list uses many requests. Continue?",
-  "preview.rechecking": "checking the whole list"
+  "preview.rechecking": "checking the whole list",
+  "share.title": "Post shared from X",
+  "share.close": "Close",
+  "share.archivePost": "Archive this post",
+  "share.archiveThread": "Archive the thread",
+  "share.previewAuthor": "Preview @{{value0}}",
+  "share.scheduleAuthor": "Add to a schedule…",
+  "share.postQueued": "Post queued for archiving",
+  "share.threadQueued": "Thread queued for archiving",
+  "share.failed": "Could not queue the archive"
 }

@@ -208,3 +208,34 @@ export function selectRange(selected: ReadonlySet<string>, visible: PreviewPost[
   }
   return next;
 }
+
+/** What a link shared from the X app (or pasted) points at. */
+export type SharedLink =
+  | { type: "post"; url: string; id: string; screenName: string }
+  | { type: "list"; kind: PreviewKind; input: string };
+
+// First path segments that are X pages rather than accounts.
+const reservedPaths = new Set(["home", "explore", "notifications", "messages", "i", "settings", "search", "compose", "hashtag", "intent", "share", "login", "logout", "tos", "privacy", "jobs"]);
+
+/** Finds the X link in shared text ("Look at this https://x.com/a/status/1?s=20") or a bare @handle. */
+export function parseSharedLink(...texts: (string | null | undefined)[]): SharedLink | null {
+  const text = texts.filter(Boolean).join(" ");
+  const match = text.match(/(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^\s"'<>]*/i);
+  if (!match) {
+    const handle = text.trim().match(/^@?([A-Za-z0-9_]{1,15})$/);
+    return handle ? { type: "list", kind: "user_media", input: handle[1] } : null;
+  }
+  const url = new URL(/^https?:/i.test(match[0]) ? match[0] : `https://${match[0]}`);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const status = parts.findIndex((part) => part === "status" || part === "statuses");
+  if (status >= 0 && /^\d+$/.test(parts[status + 1] ?? "")) {
+    const id = parts[status + 1];
+    const screenName = status === 1 && !reservedPaths.has(parts[0].toLowerCase()) ? parts[0] : "";
+    return { type: "post", id, screenName, url: `https://x.com/${screenName || "i/web"}/status/${id}` };
+  }
+  if (parts[0]?.toLowerCase() === "i" && parts[1] === "bookmarks") return { type: "list", kind: "bookmarks", input: "" };
+  const handle = parts[0] ?? "";
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(handle) || reservedPaths.has(handle.toLowerCase())) return null;
+  if (parts[1] === "likes") return { type: "list", kind: "likes", input: handle };
+  return { type: "list", kind: parts[1] === "with_replies" ? "user_tweets" : "user_media", input: handle };
+}

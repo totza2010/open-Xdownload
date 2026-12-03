@@ -1111,7 +1111,7 @@
   "preview.kind.user_media": "用户媒体",
   "preview.kind.user_tweets": "用户推文",
   "preview.user": "用户",
-  "preview.userPlaceholder": "@用户名或主页链接",
+  "preview.userPlaceholder": "@用户名、主页或推文链接",
   "preview.likesPlaceholder": "留空为我的点赞",
   "preview.fetch": "预览",
   "preview.failed": "预览失败",
@@ -1212,5 +1212,14 @@
   "preview.refreshFailed": "无法检查新内容：{{reason}}",
   "preview.recheck": "重新检查整个列表",
   "preview.recheckConfirm": "将从头重新读取整个列表，以找出已不在 X 上的推文。列表很长时会用掉较多请求，是否继续？",
-  "preview.rechecking": "正在重新检查"
+  "preview.rechecking": "正在重新检查",
+  "share.title": "从 X 分享的推文",
+  "share.close": "关闭",
+  "share.archivePost": "归档这条推文",
+  "share.archiveThread": "归档整个串",
+  "share.previewAuthor": "预览 @{{value0}}",
+  "share.scheduleAuthor": "加入计划…",
+  "share.postQueued": "推文已加入归档队列",
+  "share.threadQueued": "推文串已加入归档队列",
+  "share.failed": "无法创建归档任务"
 }
