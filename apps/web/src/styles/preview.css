@@ -615,12 +615,24 @@
   gap: 8px;
 }
 
-.preview-shared-schedule {
+.preview-shared-schedule,
+.preview-schedule-button {
   display: inline-flex;
+  gap: 6px;
   align-items: center;
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: var(--semi-border-radius-medium);
   color: var(--fg);
+}
+
+.preview-schedule-button {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.preview-schedule-button:hover {
+  background: var(--surface-muted);
 }

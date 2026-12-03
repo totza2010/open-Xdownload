@@ -198,6 +198,14 @@ it("opens the requested preview from a link", async () => {
   expect(calls[0].body).toEqual({ kind: "user_media", input: "alice" });
 });
 
+it("adds the previewed account to a schedule from its profile", async () => {
+  window.history.replaceState(null, "", "/preview?kind=user_media&input=alice");
+  renderPage();
+  await screen.findByRole("checkbox", { name: /post 1/ });
+  await userEvent.click(screen.getByRole("button", { name: /Add to a schedule/ }));
+  expect(await screen.findByRole("dialog", { name: /@alice/ })).toBeTruthy();
+});
+
 it("opens a profile shared from the X app", async () => {
   window.history.replaceState(null, "", "/preview?shared_text=" + encodeURIComponent("Check out https://x.com/alice?s=09"));
   renderPage();

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, CalendarDays, Clock, Globe, Heart, MapPin, Pin, Search } from "lucide-react";
+import { Bookmark, CalendarClock, CalendarDays, Clock, Globe, Heart, MapPin, Pin, Search } from "lucide-react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
 import { formatBytes } from "../../lib/api";
 import { t, useTranslation } from "../../lib/i18n";
@@ -129,6 +129,10 @@ export function PreviewProfileCard({ profile, offline }: { profile: PreviewProfi
           <div className="preview-profile-meta tabular-nums">
             {t("preview.profileCounts", { posts: count(profile.posts), following: count(profile.following), followers: count(profile.followers), media: count(profile.media) })}
           </div>
+          <AuthorMenu screenName={profile.screenName} userId={profile.id} name={profile.name} className="preview-schedule-button">
+            <CalendarClock size={15} aria-hidden="true" />
+            {t("share.scheduleAuthor")}
+          </AuthorMenu>
         </div>
       </div>
     </header>
