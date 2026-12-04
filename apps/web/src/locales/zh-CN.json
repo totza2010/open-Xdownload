@@ -1125,6 +1125,7 @@
   "preview.allAuthors": "全部作者",
   "preview.hideSaved": "隐藏已保存",
   "preview.hideReposts": "隐藏转推",
+  "preview.hideIgnored": "隐藏已忽略 ({{value0}})",
   "preview.count": "显示 {{value0}} / 已加载 {{value1}}",
   "preview.hiddenSelected": "{{value0}} 条已选被筛选隐藏",
   "preview.selectLoaded": "选中已加载的 {{value0}} 条",

@@ -248,6 +248,10 @@ it("matches accounts across spellings and selects ranges", () => {
   expect([...selectRange(new Set(["1", "2", "3"]), posts, "1", "3")]).toEqual([]);
   expect([...selectRange(new Set(), posts, "gone", "2")]).toEqual(["2"]);
   expect(filterPosts([post("1", { retweetedTweetId: "9" }), post("2")], { type: "all", author: "", stored: "all", hideReposts: true }).map((item) => item.id)).toEqual(["2"]);
+  const ignored = [post("1", { ignored: true }), post("2"), post("3", { ignored: true })];
+  expect(filterPosts(ignored, { type: "all", author: "", stored: "all", hideReposts: false, hideIgnored: true }).map((item) => item.id)).toEqual(["2"]);
+  expect(filterPosts(ignored, { type: "all", author: "", stored: "all", hideReposts: false, hideIgnored: true, keep: "3" }).map((item) => item.id)).toEqual(["2", "3"]);
+  expect(filterPosts(ignored, { type: "all", author: "", stored: "all", hideReposts: false }).map((item) => item.id)).toEqual(["1", "2", "3"]);
 });
 
 it("sorts, limits by date and tells missing files apart", () => {
@@ -350,4 +354,10 @@ it("ignores the posts checked on the grid from the toolbar", async () => {
   ]));
   expect(await screen.findByText("Ignored 2 posts: schedules will skip them")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Ignore (0)" })).toHaveProperty("disabled", true);
+  // Ignored posts are hidden until the box is unticked.
+  await waitFor(() => expect(screen.queryByRole("checkbox", { name: /post 2/ })).toBeNull());
+  expect(screen.getByRole("checkbox", { name: /post 6/ })).toBeTruthy();
+  await user.click(screen.getByText("Hide ignored (2)"));
+  expect(await screen.findByRole("checkbox", { name: /post 2/ })).toBeTruthy();
+  expect(localStorage.getItem("preview.hideIgnored")).toBe("0");
 });

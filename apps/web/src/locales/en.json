@@ -1125,6 +1125,7 @@
   "preview.allAuthors": "All authors",
   "preview.hideSaved": "Hide saved",
   "preview.hideReposts": "Hide reposts",
+  "preview.hideIgnored": "Hide ignored ({{value0}})",
   "preview.count": "Showing {{value0}} of {{value1}} loaded",
   "preview.hiddenSelected": "{{value0}} selected posts hidden by filters",
   "preview.selectLoaded": "Select {{value0}} loaded",

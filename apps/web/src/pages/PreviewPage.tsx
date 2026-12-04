@@ -46,6 +46,9 @@ import {
 import { resolveTweetDisplay, smallTwimgUrl } from "../lib/tweetDisplay";
 import { invalidateWorkbenchQueries } from "../lib/useDashboardEvents";
 
+/** Whether ignored posts are hidden; kept across visits, on unless turned off. */
+const hideIgnoredKey = "preview.hideIgnored";
+
 interface PreviewState {
   id: string;
   kind: PreviewKind;
@@ -157,6 +160,7 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
   const [to, setTo] = useState("");
   const [size, setSize] = useState<TileSize>(readTileSize);
   const [hideReposts, setHideReposts] = useState(false);
+  const [hideIgnored, setHideIgnored] = useState(() => localStorage.getItem(hideIgnoredKey) !== "0");
   const [mode, setMode] = useState<ArchiveMode>("both");
   const [detailId, setDetailId] = useState<string | null>(null);
   const lastClicked = useRef<string | null>(null);
@@ -285,7 +289,12 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
     onError: (failure) => toast.error({ message: t("preview.ignoreFailed"), description: localizeBackend(getErrorMessage(failure)) }),
   });
   const selected = useMemo(() => new Set(state?.selected ?? []), [state?.selected]);
-  const visible = useMemo(() => filterPosts(posts, { type, author, stored, hideReposts, from, to, sort }), [posts, type, author, stored, hideReposts, from, to, sort]);
+  // The post open in the detail view stays while it is open, even once it is ignored.
+  const visible = useMemo(
+    () => filterPosts(posts, { type, author, stored, hideReposts, hideIgnored, keep: detailId ?? undefined, from, to, sort }),
+    [posts, type, author, stored, hideReposts, hideIgnored, detailId, from, to, sort],
+  );
+  const ignoredCount = useMemo(() => posts.filter((post) => post.ignored).length, [posts]);
   const authors = useMemo(() => {
     const names = new Map<string, string>();
     for (const post of posts) {
@@ -468,6 +477,11 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
               ))}
             </span>
             <Checkbox checked={hideReposts} onChange={setHideReposts} label={t("preview.hideReposts")} />
+            <Checkbox
+              checked={hideIgnored}
+              onChange={(value) => { setHideIgnored(value); localStorage.setItem(hideIgnoredKey, value ? "1" : "0"); }}
+              label={t("preview.hideIgnored", { value0: ignoredCount })}
+            />
           </div>
 
           <div className="preview-actions">

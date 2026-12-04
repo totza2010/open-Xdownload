@@ -146,6 +146,10 @@ export interface PreviewView {
   author: string;
   stored: PreviewStored;
   hideReposts: boolean;
+  /** Leaves out posts on the ignore list. */
+  hideIgnored?: boolean;
+  /** A post hideIgnored keeps anyway, such as the one open in the detail view. */
+  keep?: string;
   /** Inclusive YYYY-MM-DD bounds on the posting date (UTC). */
   from?: string;
   to?: string;
@@ -184,6 +188,7 @@ export function filterPosts(posts: PreviewPost[], view: PreviewView) {
       (!view.author || authorOf(post).screenName === view.author) &&
       (view.stored === "all" || (view.stored === "gone" ? Boolean(post.goneAt) : storedState(post) === view.stored)) &&
       !(view.hideReposts && isRepost(post)) &&
+      !(view.hideIgnored && post.ignored && post.id !== view.keep) &&
       (!view.from || postedDay(post) >= view.from) &&
       (!view.to || postedDay(post) <= view.to),
   );
