@@ -19,6 +19,7 @@ import (
 	"github.com/chenbin3625/open-Xdownload/internal/jobs"
 	"github.com/chenbin3625/open-Xdownload/internal/notify"
 	"github.com/chenbin3625/open-Xdownload/internal/parser"
+	"github.com/chenbin3625/open-Xdownload/internal/perf"
 	"github.com/chenbin3625/open-Xdownload/internal/storage"
 )
 
@@ -177,6 +178,8 @@ func run() int {
 		api.SetHomeProber(prober)
 	}
 	handler := withWebApp(api.Routes(), webDir, api.InjectIndexHTML)
+	// Slow requests are logged with their database time (perf.Middleware).
+	handler = perf.Middleware(handler, store.DBStats)
 	h3Available := new(atomic.Bool)
 	if listen.tlsEnabled() {
 		handler = withHTTP3AltSvc(handler, listenPort(boundAddr), h3Available)

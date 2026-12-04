@@ -312,7 +312,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sqlx.Open("sqlite", dsn)
+	db, err := sqlx.Open(sqliteDriverName(), dsn)
 	if err != nil {
 		return nil, err
 	}
