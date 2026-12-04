@@ -2901,6 +2901,12 @@ func (m *Manager) lockUser(ctx context.Context, userID string) (func(), bool, er
 }
 
 func (m *Manager) rememberFailedTweet(ctx context.Context, job storage.Job, entity storage.UserEntity, tweet parser.TweetData, err error) error {
+	if entity.ID == 0 {
+		// Likes, bookmarks, search and threads archive without a user folder record, and
+		// the retry queue is keyed by one. The failure is already counted and the post
+		// keeps its failed media status; a backfill run of the job tries it again.
+		return nil
+	}
 	payload, marshalErr := json.Marshal(tweet)
 	if marshalErr != nil {
 		return marshalErr
