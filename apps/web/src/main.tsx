@@ -5,12 +5,12 @@ import "./lib/i18n";
 import { initTheme } from "./lib/theme";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
 import { ApiError } from "./lib/api";
 import { TooltipProvider } from "./components/semi/provider";
 import { Toaster } from "./components/semi/toast";
 import { hydrateAppQueries, takeAppBootstrap } from "./lib/bootstrap";
 import { readRouteState } from "./lib/useRouteState";
+import { isQuickShareLaunch } from "./share/launch";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,24 +30,36 @@ const queryClient = new QueryClient({
 });
 initTheme();
 
-const bootstrap = takeAppBootstrap();
-if (bootstrap) {
-  const route = readRouteState();
-  hydrateAppQueries(queryClient, bootstrap, route.jobPage, route.jobPageSize);
+const root = createRoot(document.getElementById("root")!);
+
+// A post shared from the X app gets a small page that queues it and gets out of the way;
+// the full app is only loaded for everything else.
+if (isQuickShareLaunch()) {
+  void import("./share/QuickShare").then(({ QuickShare }) => root.render(<QuickShare />));
+} else {
+  void startApp();
 }
 
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      {/* Tooltip 的延迟与分组行为需要一个全局 Provider；
-          Toaster 只挂一次，命令式 toast.* 由它统一渲染。 */}
-      <TooltipProvider>
-        <App />
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+async function startApp() {
+  const { default: App } = await import("./App");
+  const bootstrap = takeAppBootstrap();
+  if (bootstrap) {
+    const route = readRouteState();
+    hydrateAppQueries(queryClient, bootstrap, route.jobPage, route.jobPageSize);
+  }
+  root.render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        {/* Tooltip 的延迟与分组行为需要一个全局 Provider；
+            Toaster 只挂一次，命令式 toast.* 由它统一渲染。 */}
+        <TooltipProvider>
+          <App />
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );
+}
 
 // Installable app: the service worker only caches the app shell and hashed assets.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
