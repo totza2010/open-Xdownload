@@ -24,25 +24,25 @@ func (s *Server) getTweetThread(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func queryFlag(r *http.Request, name string) bool {
+	value := r.URL.Query().Get(name)
+	return value == "1" || value == "true"
+}
+
 func (s *Server) deleteDownload(w http.ResponseWriter, r *http.Request) {
 	id, err := parseID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	deleteFiles := r.URL.Query().Get("deleteFiles") == "1" || r.URL.Query().Get("deleteFiles") == "true"
-	res, err := s.store.DeleteDownloads(r.Context(), []int64{id}, deleteFiles)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	s.removeDownloads(w, r, []int64{id}, queryFlag(r, "deleteFiles"), queryFlag(r, "ignore"))
 }
 
 func (s *Server) batchDeleteDownloads(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs         []int64 `json:"ids"`
 		DeleteFiles bool    `json:"deleteFiles"`
+		Ignore      bool    `json:"ignore"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -52,29 +52,38 @@ func (s *Server) batchDeleteDownloads(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, storage.ErrValidation("一次可删除 1-500 条媒体记录"))
 		return
 	}
-	res, err := s.store.DeleteDownloads(r.Context(), req.IDs, req.DeleteFiles)
+	s.removeDownloads(w, r, req.IDs, req.DeleteFiles, req.Ignore)
+}
+
+// removeDownloads deletes download records; with ignore, their media go on the ignore
+// list first, so that later runs (schedules included) do not download them again.
+func (s *Server) removeDownloads(w http.ResponseWriter, r *http.Request, ids []int64, deleteFiles, ignore bool) {
+	ignored := 0
+	if ignore {
+		var err error
+		if ignored, err = s.store.IgnoreDownloads(r.Context(), ids); err != nil {
+			writeStorageError(w, err)
+			return
+		}
+	}
+	res, err := s.store.DeleteDownloads(r.Context(), ids, deleteFiles)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
+	res.Ignored = ignored
 	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) deleteTweet(w http.ResponseWriter, r *http.Request) {
-	tweetID := chi.URLParam(r, "tweetID")
-	deleteFiles := r.URL.Query().Get("deleteFiles") == "1" || r.URL.Query().Get("deleteFiles") == "true"
-	res, err := s.store.DeleteTweets(r.Context(), []string{tweetID}, deleteFiles)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	s.removeTweets(w, r, []string{chi.URLParam(r, "tweetID")}, queryFlag(r, "deleteFiles"), queryFlag(r, "ignore"))
 }
 
 func (s *Server) batchDeleteTweets(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IDs         []string `json:"ids"`
 		DeleteFiles bool     `json:"deleteFiles"`
+		Ignore      bool     `json:"ignore"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -84,12 +93,87 @@ func (s *Server) batchDeleteTweets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, storage.ErrValidation("一次可删除 1-500 条推文"))
 		return
 	}
-	res, err := s.store.DeleteTweets(r.Context(), req.IDs, req.DeleteFiles)
+	s.removeTweets(w, r, req.IDs, req.DeleteFiles, req.Ignore)
+}
+
+// removeTweets deletes archived posts; with ignore, they go on the ignore list first.
+func (s *Server) removeTweets(w http.ResponseWriter, r *http.Request, ids []string, deleteFiles, ignore bool) {
+	ignored := 0
+	if ignore {
+		var err error
+		if ignored, err = s.store.IgnoreTweets(r.Context(), ids); err != nil {
+			writeStorageError(w, err)
+			return
+		}
+	}
+	res, err := s.store.DeleteTweets(r.Context(), ids, deleteFiles)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
+	res.Ignored = ignored
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) listIgnored(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListIgnored(r.Context())
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// ignorePost puts a post seen in a preview on the ignore list. With remove, what was
+// already archived or downloaded of it is deleted too (files included).
+func (s *Server) ignorePost(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		storage.IgnoredItem
+		Remove bool `json:"remove"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.TweetID == "" {
+		writeError(w, http.StatusBadRequest, storage.ErrValidation("缺少推文 ID"))
+		return
+	}
+	ids := []string{req.TweetID}
+	// The archive knows the post best; what the preview sent fills the rest.
+	ignored, err := s.store.IgnoreTweets(r.Context(), ids)
+	if err == nil {
+		err = s.store.FillIgnoredTweet(r.Context(), req.IgnoredItem)
+	}
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+	res := storage.DeleteResult{Ignored: ignored}
+	if req.Remove {
+		if res, err = s.store.DeleteTweets(r.Context(), ids, true); err != nil {
+			writeStorageError(w, err)
+			return
+		}
+		res.Ignored = ignored
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) unignore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Kind string `json:"kind"`
+		Key  string `json:"key"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.store.Unignore(r.Context(), req.Kind, req.Key); err != nil {
+		writeStorageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) setTweetStar(w http.ResponseWriter, r *http.Request) {

@@ -134,7 +134,22 @@ func (s *Store) JobTweetResults(ctx context.Context, jobID int64) (map[string]Tw
 // file is still there, false when every recorded file has gone. URLs never downloaded
 // are left out.
 func (s *Store) SavedMediaURLs(ctx context.Context, urls []string) (map[string]bool, error) {
-	saved := map[string]bool{}
+	files, err := s.SavedMediaDownloads(ctx, urls)
+	if err != nil {
+		return nil, err
+	}
+	saved := make(map[string]bool, len(files))
+	for raw, id := range files {
+		saved[raw] = id > 0
+	}
+	return saved, nil
+}
+
+// SavedMediaDownloads maps each media URL downloaded before to the record of a file that
+// is still there (the newest one), or to 0 when every recorded file has gone. URLs never
+// downloaded are left out.
+func (s *Store) SavedMediaDownloads(ctx context.Context, urls []string) (map[string]int64, error) {
+	saved := map[string]int64{}
 	byKey := map[string][]string{}
 	for _, raw := range urls {
 		if key := downloader.MediaIdentity(raw); key != "" {
@@ -146,13 +161,15 @@ func (s *Store) SavedMediaURLs(ctx context.Context, urls []string) (map[string]b
 		keys = append(keys, key)
 	}
 	type stored struct {
+		ID       int64  `db:"id"`
 		MediaKey string `db:"media_key"`
 		FilePath string `db:"file_path"`
 	}
-	present := map[string]bool{}
+	present := map[string]int64{}
+	checked, exists := map[string]bool{}, map[string]bool{}
 	for len(keys) > 0 {
 		size := min(len(keys), 400)
-		query, args, err := sqlx.In(`SELECT DISTINCT media_key, file_path FROM downloads WHERE file_path <> '' AND media_key IN (?)`, keys[:size])
+		query, args, err := sqlx.In(`SELECT id, media_key, file_path FROM downloads WHERE file_path <> '' AND media_key IN (?) ORDER BY id DESC`, keys[:size])
 		if err != nil {
 			return nil, err
 		}
@@ -162,19 +179,30 @@ func (s *Store) SavedMediaURLs(ctx context.Context, urls []string) (map[string]b
 			return nil, err
 		}
 		for _, row := range rows {
-			present[row.MediaKey] = present[row.MediaKey] || storedFileExists(row.FilePath)
+			if _, ok := present[row.MediaKey]; !ok {
+				present[row.MediaKey] = 0
+			}
+			if present[row.MediaKey] > 0 {
+				continue
+			}
+			// Several records can share one file: look at each file once.
+			if !checked[row.FilePath] {
+				checked[row.FilePath] = true
+				exists[row.FilePath] = storedFileExists(row.FilePath)
+			}
+			if exists[row.FilePath] {
+				present[row.MediaKey] = row.ID
+			}
 		}
 	}
-	for key, exists := range present {
+	for key, id := range present {
 		for _, raw := range byKey[key] {
-			saved[raw] = exists
+			saved[raw] = id
 		}
 	}
 	return saved, nil
 }
 
-// storedFileExists reports whether a recorded download is still on disk. Remote targets
-// cannot be checked cheaply and count as present.
 func storedFileExists(path string) bool {
 	if strings.Contains(path, "://") {
 		return true

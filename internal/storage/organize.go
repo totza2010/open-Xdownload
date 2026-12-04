@@ -35,6 +35,8 @@ type DeleteResult struct {
 	DeletedRecords int `json:"deletedRecords"`
 	DeletedFiles   int `json:"deletedFiles"`
 	SkippedFiles   int `json:"skippedFiles"`
+	// Ignored counts posts or media added to the ignore list, which jobs skip from now on.
+	Ignored int `json:"ignored"`
 }
 
 func (s *Store) migrateOrganize() error {

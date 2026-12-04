@@ -42,6 +42,8 @@ type PreviewPostStatus struct {
 	SavedMedia   int    `json:"savedMedia"`
 	MissingMedia int    `json:"missingMedia"`
 	Archived     bool   `json:"archived"`
+	// LocalMedia maps media IDs to the stored files, as on PreviewPost.
+	LocalMedia map[string]int64 `json:"localMedia,omitempty"`
 }
 
 type PreviewStatus struct {
@@ -106,6 +108,7 @@ func (m *Manager) PreviewStatus(ctx context.Context, id string) (PreviewStatus, 
 	for _, post := range described {
 		status := states[post.ID]
 		status.ID, status.SavedMedia, status.MissingMedia, status.Archived = post.ID, post.SavedMedia, post.MissingMedia, post.Archived
+		status.LocalMedia = post.LocalMedia
 		result.Posts = append(result.Posts, status)
 	}
 	return result, nil

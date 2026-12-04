@@ -293,7 +293,7 @@ const sqliteOpenOptions = "?_txlock=immediate&_texttotime=1&_pragma=busy_timeout
 // v14: job_checkpoint_tasks separates per-job task snapshot from per-user progress.
 // v15: FTS5 tweets_fts, tweet metrics/star/conversation/alt_texts, downloads.starred,
 // archive filter rules, cron schedules, personal API tokens, webhooks, tags/collections, avatar cache.
-const schemaVersion = 15
+const schemaVersion = 16
 
 // ErrSchemaTooNew 表示库由更新版本写入，当前二进制不认识。
 var ErrSchemaTooNew = errors.New("数据库结构版本高于当前程序")
@@ -584,6 +584,19 @@ CREATE INDEX IF NOT EXISTS idx_downloads_created_at
 		error TEXT NOT NULL,
 		created_at DATETIME NOT NULL,
 		updated_at DATETIME NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS ignored_items (
+		kind TEXT NOT NULL,
+		item_key TEXT NOT NULL,
+		tweet_id TEXT NOT NULL DEFAULT '',
+		author_id TEXT NOT NULL DEFAULT '',
+		screen_name TEXT NOT NULL DEFAULT '',
+		media_url TEXT NOT NULL DEFAULT '',
+		preview_url TEXT NOT NULL DEFAULT '',
+		text TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL,
+		PRIMARY KEY (kind, item_key)
 	);
 
 	CREATE TABLE IF NOT EXISTS users (

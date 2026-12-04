@@ -868,6 +868,10 @@ func init() {
 		"x_account_locks(account_id,queue,reason,until);" +
 		"x_account_stats(account_id,day,queue,requests);" +
 		"x_accounts(active,auth_token,created_at,ct0,error_msg,extra_cookies,id,is_primary,last_used,proxy,screen_name,source,updated_at,user_agent,verified_at)"
+
+	// v16 adds ignored_items: posts and media the user deleted and does not want downloaded again.
+	schemaColumnsForVersion[16] = strings.Replace(schemaColumnsForVersion[15],
+		";job_checkpoint_tasks(", ";ignored_items(author_id,created_at,item_key,kind,media_url,preview_url,screen_name,text,tweet_id);job_checkpoint_tasks(", 1)
 }
 
 func TestSchemaVersionMatchesTableColumns(t *testing.T) {

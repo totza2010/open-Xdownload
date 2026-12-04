@@ -2575,6 +2575,16 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 			return stats, nil
 		}
 	}
+	// Posts and media on the ignore list were deleted by the user on purpose: an automatic
+	// run must not bring them back.
+	tweets, ignoredMedia, err := m.dropIgnored(saveCtx, tweets)
+	if err != nil {
+		return stats, err
+	}
+	stats.Tweets = len(tweets)
+	if len(tweets) == 0 {
+		return stats, nil
+	}
 	cachedAvatars := map[string]bool{}
 	for _, tweet := range tweets {
 		if tweet.Author.AvatarURL != "" && tweet.Author.ScreenName != "" && !cachedAvatars[strings.ToLower(tweet.Author.ScreenName)] {
@@ -2620,6 +2630,10 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 			mediaURL := bestMediaURL(media)
 			if mediaURL == "" {
 				workIndexByPos[tweetIdx][mediaIndex] = -1
+				continue
+			}
+			if ignoredMedia[mediaURL] {
+				workIndexByPos[tweetIdx][mediaIndex] = ignoredMediaWork
 				continue
 			}
 			workIndexByPos[tweetIdx][mediaIndex] = len(works)
@@ -2716,6 +2730,12 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 		tweetNotes := []string{}
 		for mediaIndex, media := range tweet.Media {
 			workIdx := workIndexByPos[tweetIdx][mediaIndex]
+			if workIdx == ignoredMediaWork {
+				// Deleted and ignored by the user: done as far as this post is concerned.
+				succeeded++
+				stats.SkippedMedia++
+				continue
+			}
 			if workIdx < 0 {
 				// 结构上不可解析（例如只有缩略图、没有 mp4 变体的视频）：重试同一 payload
 				// 永远不会成功，因此只记失败与 Issue，不写失败队列（否则条目会按 24h
@@ -2793,6 +2813,36 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 		}
 	}
 	return stats, nil
+}
+
+// ignoredMediaWork marks a media item on the ignore list in archiveTweetsBatch.
+const ignoredMediaWork = -2
+
+// dropIgnored removes the posts on the ignore list and reports which media URLs are on it.
+func (m *Manager) dropIgnored(ctx context.Context, tweets []parser.TweetData) ([]parser.TweetData, map[string]bool, error) {
+	ids, urls := make([]string, 0, len(tweets)), []string{}
+	for _, tweet := range tweets {
+		ids = append(ids, tweet.ID)
+		for _, media := range tweet.Media {
+			if mediaURL := bestMediaURL(media); mediaURL != "" {
+				urls = append(urls, mediaURL)
+			}
+		}
+	}
+	ignoredTweets, ignoredMedia, err := m.store.IgnoredSets(ctx, ids, urls)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(ignoredTweets) == 0 {
+		return tweets, ignoredMedia, nil
+	}
+	kept := make([]parser.TweetData, 0, len(tweets))
+	for _, tweet := range tweets {
+		if !ignoredTweets[tweet.ID] {
+			kept = append(kept, tweet)
+		}
+	}
+	return kept, ignoredMedia, nil
 }
 
 // advanceUserCursor 只前进不回退：并发/重扫场景下（例如同一用户被两个任务先后处理，
@@ -3000,6 +3050,13 @@ func (m *Manager) retryFailedTweets(ctx context.Context, saveCtx context.Context
 				continue
 			}
 			downloadable = true
+			if _, ignored, ignoreErr := m.store.IgnoredSets(saveCtx, nil, []string{mediaURL}); ignoreErr != nil {
+				return retried, ignoreErr
+			} else if ignored[mediaURL] {
+				// Deleted and ignored by the user: nothing to retry.
+				succeeded++
+				continue
+			}
 			// 跳过已下载的媒体，避免重试时把之前已成功的部分再下一遍。
 			result, err := m.downloadMedia(ctx, saveCtx, job, cfg, mediaURL, tweet.ID, dir, tweetFilename(cfg, tweet, index), media.Type == parser.MediaPhoto, tweet.CreatedAt, media.PreviewURL)
 			if err != nil {

@@ -197,6 +197,9 @@ func (s *Server) Routes() http.Handler {
 
 	r.Delete("/api/library/downloads/{id}", s.deleteDownload)
 	r.Post("/api/library/downloads/batch-delete", s.batchDeleteDownloads)
+	read("/api/ignored", s.listIgnored)
+	r.Post("/api/ignored/posts", s.ignorePost)
+	r.Post("/api/ignored/remove", s.unignore)
 	r.Post("/api/library/downloads/{id}/star", s.setDownloadStar)
 	r.Put("/api/library/downloads/{id}/tags", s.setDownloadTags)
 	read("/api/library/downloads/{id}/thumbnail", s.serveDownloadThumbnail)

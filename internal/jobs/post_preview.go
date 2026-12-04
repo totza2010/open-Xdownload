@@ -88,6 +88,12 @@ type PreviewPost struct {
 	Archived bool `json:"archived"`
 	// GoneAt is set when the last check of the whole list no longer found the post on X.
 	GoneAt *time.Time `json:"goneAt,omitempty"`
+	// LocalMedia maps a media ID to the download record of its file on this server, so
+	// the page can show the stored copy instead of fetching it from X again.
+	LocalMedia map[string]int64 `json:"localMedia,omitempty"`
+	// Ignored is set for a post on the ignore list; IgnoredMedia lists ignored media IDs.
+	Ignored      bool     `json:"ignored,omitempty"`
+	IgnoredMedia []string `json:"ignoredMedia,omitempty"`
 }
 
 // PreviewPage is the result of loading one more page of a preview.
@@ -384,20 +390,36 @@ func (m *Manager) describePreviewPosts(ctx context.Context, tweets []parser.Twee
 	if err != nil {
 		return nil, err
 	}
-	saved, err := m.store.SavedMediaURLs(ctx, urls)
+	saved, err := m.store.SavedMediaDownloads(ctx, urls)
+	if err != nil {
+		return nil, err
+	}
+	ignoredTweets, ignoredMedia, err := m.store.IgnoredSets(ctx, ids, urls)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]PreviewPost, 0, len(tweets))
 	for _, tweet := range tweets {
-		item := PreviewPost{TweetData: tweet, Archived: archived[tweet.ID]}
+		item := PreviewPost{TweetData: tweet, Archived: archived[tweet.ID], Ignored: ignoredTweets[tweet.ID]}
 		if at, ok := gone[tweet.ID]; ok {
 			item.GoneAt = &at
 		}
 		for _, media := range tweet.Media {
-			if present, ok := saved[bestMediaURL(media)]; ok && present {
+			mediaURL := bestMediaURL(media)
+			if ignoredMedia[mediaURL] && media.ID != "" {
+				item.IgnoredMedia = append(item.IgnoredMedia, media.ID)
+			}
+			id, ok := saved[mediaURL]
+			switch {
+			case ok && id > 0:
 				item.SavedMedia++
-			} else if ok {
+				if media.ID != "" {
+					if item.LocalMedia == nil {
+						item.LocalMedia = map[string]int64{}
+					}
+					item.LocalMedia[media.ID] = id
+				}
+			case ok:
 				item.MissingMedia++
 			}
 		}
