@@ -135,9 +135,17 @@ it("starts with pinned lists and known accounts, and opens an account with its p
   await screen.findByRole("button", { name: "Preview @bob" });
   expect(screen.getByRole("button", { name: /My likes/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: /My bookmarks/ })).toBeTruthy();
-  await user.click(screen.getByRole("checkbox", { name: "Scheduled only" }));
+  const chooseSchedule = async (name: string) => {
+    await user.click(screen.getByRole("combobox", { name: "Schedule" }));
+    await user.click(await screen.findByRole("option", { name }));
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  };
+  await chooseSchedule("Scheduled only");
   expect(screen.queryByRole("button", { name: "Preview @alice" })).toBeNull();
-  await user.click(screen.getByRole("checkbox", { name: "Scheduled only" }));
+  await chooseSchedule("Not scheduled");
+  expect(screen.queryByRole("button", { name: "Preview @bob" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Preview @alice" })).toBeTruthy();
+  await chooseSchedule("All accounts");
   await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "@ali");
   expect(screen.queryByRole("button", { name: "Preview @bob" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Preview @alice" }));

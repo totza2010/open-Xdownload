@@ -6,13 +6,14 @@ import { formatBytes } from "../../lib/api";
 import { t, useTranslation } from "../../lib/i18n";
 import { getPreviewAccounts, type PreviewAccount, type PreviewKind, type PreviewProfile } from "../../lib/postPreview";
 import { getErrorMessage } from "../common/CommonUI";
-import { Checkbox, Input, Select } from "../semi/controls";
+import { Input, Select } from "../semi/controls";
 import { Alert, Empty, ListSkeleton } from "../semi/feedback";
 import { AuthorMenu } from "../tweets/AuthorMenu";
 import { TweetAvatar } from "../tweets/TweetCard";
 
 export const previewAccountsKey = ["preview-accounts"] as const;
 type Order = "recent" | "name" | "media";
+type ScheduleFilter = "all" | "scheduled" | "unscheduled";
 
 function compare(order: Order) {
   return (a: PreviewAccount, b: PreviewAccount) =>
@@ -28,7 +29,7 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
   useTranslation();
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<Order>("recent");
-  const [scheduledOnly, setScheduledOnly] = useState(false);
+  const [schedule, setSchedule] = useState<ScheduleFilter>("all");
   const accounts = useQuery({ queryKey: previewAccountsKey, queryFn: ({ signal }) => getPreviewAccounts(signal), staleTime: 0 });
 
   const all = useMemo(() => accounts.data ?? [], [accounts.data]);
@@ -36,9 +37,9 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
   const shown = useMemo(
     () =>
       all
-        .filter((item) => (!scheduledOnly || item.scheduled) && (!keyword || item.screenName.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword)))
+        .filter((item) => (schedule === "all" || item.scheduled === (schedule === "scheduled")) && (!keyword || item.screenName.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword)))
         .sort(compare(order)),
-    [all, keyword, order, scheduledOnly],
+    [all, keyword, order, schedule],
   );
 
   return (
@@ -71,7 +72,16 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
             { value: "media", label: t("preview.orderMedia") },
           ]}
         />
-        <Checkbox checked={scheduledOnly} onChange={setScheduledOnly} label={t("preview.scheduledOnly")} />
+        <Select
+          ariaLabel={t("preview.scheduleFilter")}
+          value={schedule}
+          onChange={(value) => setSchedule(value as ScheduleFilter)}
+          options={[
+            { value: "all", label: t("preview.scheduleAll") },
+            { value: "scheduled", label: t("preview.scheduledOnly") },
+            { value: "unscheduled", label: t("preview.unscheduledOnly") },
+          ]}
+        />
       </div>
 
       {accounts.isError ? (
