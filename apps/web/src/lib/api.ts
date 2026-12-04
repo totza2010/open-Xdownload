@@ -227,6 +227,21 @@ export interface DeleteResult {
   deletedRecords: number;
   deletedFiles: number;
   skippedFiles: number;
+  /** Posts or media put on the ignore list, which later runs skip. */
+  ignored?: number;
+}
+
+/** A post or media file the user deleted and does not want downloaded again. */
+export interface IgnoredItem {
+  kind: "tweet" | "media";
+  key: string;
+  tweetId: string;
+  authorId: string;
+  screenName: string;
+  mediaUrl: string;
+  previewUrl: string;
+  text: string;
+  createdAt: string;
 }
 
 export interface APIToken {
@@ -1012,10 +1027,25 @@ export const setDownloadStar = (id: number, starred: boolean) =>
   api<{ starred: boolean }>(`/api/library/downloads/${id}/star`, { method: "POST", body: JSON.stringify({ starred }) });
 export const setDownloadTags = (id: number, tagIds: number[]) =>
   api<{ tags: TagRecord[] }>(`/api/library/downloads/${id}/tags`, { method: "PUT", body: JSON.stringify({ tagIds }) });
-export const deleteDownload = (id: number, deleteFiles = false) =>
-  api<DeleteResult>(`/api/library/downloads/${id}${deleteFiles ? "?deleteFiles=1" : ""}`, { method: "DELETE" });
-export const batchDeleteDownloads = (ids: number[], deleteFiles = false) =>
-  api<DeleteResult>("/api/library/downloads/batch-delete", { method: "POST", body: JSON.stringify({ ids, deleteFiles }) });
+function deleteQuery(deleteFiles: boolean, ignore: boolean) {
+  const params = new URLSearchParams();
+  if (deleteFiles) params.set("deleteFiles", "1");
+  if (ignore) params.set("ignore", "1");
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+export const deleteDownload = (id: number, deleteFiles = false, ignore = false) =>
+  api<DeleteResult>(`/api/library/downloads/${id}${deleteQuery(deleteFiles, ignore)}`, { method: "DELETE" });
+export const batchDeleteDownloads = (ids: number[], deleteFiles = false, ignore = false) =>
+  api<DeleteResult>("/api/library/downloads/batch-delete", { method: "POST", body: JSON.stringify({ ids, deleteFiles, ignore }) });
+export const deleteTweetQuery = deleteQuery;
+
+export const listIgnored = (signal?: AbortSignal) => api<{ items: IgnoredItem[] }>("/api/ignored", { signal });
+/** Puts a post seen in a preview on the ignore list; with remove, deletes what was saved of it. */
+export const ignorePost = (post: { tweetId: string; authorId?: string; screenName?: string; text?: string; previewUrl?: string }, remove: boolean) =>
+  api<DeleteResult>("/api/ignored/posts", { method: "POST", body: JSON.stringify({ ...post, remove }) });
+export const unignore = (kind: IgnoredItem["kind"], key: string) =>
+  api<{ ok: boolean }>("/api/ignored/remove", { method: "POST", body: JSON.stringify({ kind, key }) });
 
 export async function exportMediaZip(payload: {
   ids?: number[];

@@ -440,6 +440,7 @@ export function GalleryPage({ filter: controlledFilter, onFilterChange }: Galler
   const [organizeLoaded, setOrganizeLoaded] = useState(false);
   const [deletingIds, setDeletingIds] = useState<number[] | null>(null);
   const [deleteLocalFiles, setDeleteLocalFiles] = useState(false);
+  const [ignoreDeleted, setIgnoreDeleted] = useState(true);
   const [organizingDownload, setOrganizingDownload] = useState<DownloadRecord | null>(null);
   const [batchCollectionOpen, setBatchCollectionOpen] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
@@ -658,8 +659,8 @@ export function GalleryPage({ filter: controlledFilter, onFilterChange }: Galler
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async ({ ids, removeFiles }: { ids: number[]; removeFiles: boolean }) =>
-      ids.length === 1 ? deleteDownload(ids[0], removeFiles) : batchDeleteDownloads(ids, removeFiles),
+    mutationFn: async ({ ids, removeFiles, ignore }: { ids: number[]; removeFiles: boolean; ignore: boolean }) =>
+      ids.length === 1 ? deleteDownload(ids[0], removeFiles, ignore) : batchDeleteDownloads(ids, removeFiles, ignore),
     onSuccess: (res) => {
       setDeletingIds(null);
       setDeleteLocalFiles(false);
@@ -670,7 +671,7 @@ export function GalleryPage({ filter: controlledFilter, onFilterChange }: Galler
       void queryClient.invalidateQueries({ queryKey: libraryUsersQueryRoot });
       toast.success({
         message: t("已删除 {{value0}} 条媒体记录", { value0: res.deletedRecords }),
-        description: res.deletedFiles > 0 ? t("同时移除了 {{value0}} 个本地文件", { value0: res.deletedFiles }) : undefined,
+        description: [res.deletedFiles > 0 ? t("同时移除了 {{value0}} 个本地文件", { value0: res.deletedFiles }) : "", res.ignored ? t("ignore.willSkip") : ""].filter(Boolean).join(" ") || undefined,
       });
     },
     onError: notifyError(t("删除失败")),
@@ -1449,7 +1450,7 @@ export function GalleryPage({ filter: controlledFilter, onFilterChange }: Galler
               theme="solid"
               type="danger"
               loading={deleteMutation.isPending}
-              onClick={() => deletingIds && deleteMutation.mutate({ ids: deletingIds, removeFiles: deleteLocalFiles })}
+              onClick={() => deletingIds && deleteMutation.mutate({ ids: deletingIds, removeFiles: deleteLocalFiles, ignore: ignoreDeleted })}
             >
               {t("确认删除")}
             </Button>
@@ -1463,6 +1464,7 @@ export function GalleryPage({ filter: controlledFilter, onFilterChange }: Galler
             onChange={setDeleteLocalFiles}
             label={t("同时删除本地磁盘上的对应文件（仅当无其他记录引用时）")}
           />
+          <ControlCheckbox checked={ignoreDeleted} onChange={setIgnoreDeleted} label={t("ignore.mediaOption")} />
         </div>
       </Modal>
 

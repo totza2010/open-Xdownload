@@ -140,6 +140,7 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
   const [selectedCollectionId, setSelectedCollectionId] = useState("");
   const [deletingTweetId, setDeletingTweetId] = useState<string | null>(null);
   const [deleteLocalFiles, setDeleteLocalFiles] = useState(false);
+  const [ignoreDeleted, setIgnoreDeleted] = useState(true);
   const [snapshot, setSnapshot] = useState<{ key: string; page: TweetPage } | null>(null);
   const [preview, setPreview] = useState<{ tweet: ArchivedTweet; index: number } | null>(null);
   const debounced = useDebouncedValue(search, 300);
@@ -248,14 +249,14 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
     onError: notifyError(t("保存失败")),
   });
   const deleteMutation = useMutation({
-    mutationFn: ({ id, removeFiles }: { id: string; removeFiles: boolean }) => deleteTweet(id, removeFiles),
+    mutationFn: ({ id, removeFiles, ignore }: { id: string; removeFiles: boolean; ignore: boolean }) => deleteTweet(id, removeFiles, ignore),
     onSuccess: (res) => {
       setDeletingTweetId(null);
       setDeleteLocalFiles(false);
       void client.invalidateQueries({ queryKey: tweetsQueryKey });
       toast.success({
         message: t("推文已删除"),
-        description: res.deletedFiles > 0 ? t("同时移除了 {{value0}} 个本地文件", { value0: res.deletedFiles }) : undefined,
+        description: [res.deletedFiles > 0 ? t("同时移除了 {{value0}} 个本地文件", { value0: res.deletedFiles }) : "", res.ignored ? t("ignore.willSkip") : ""].filter(Boolean).join(" ") || undefined,
       });
     },
     onError: notifyError(t("删除失败")),
@@ -578,7 +579,7 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
             theme="solid"
             type="danger"
             loading={deleteMutation.isPending}
-            onClick={() => deletingTweetId && deleteMutation.mutate({ id: deletingTweetId, removeFiles: deleteLocalFiles })}
+            onClick={() => deletingTweetId && deleteMutation.mutate({ id: deletingTweetId, removeFiles: deleteLocalFiles, ignore: ignoreDeleted })}
           >
             {t("确认删除")}
           </Button>
@@ -592,6 +593,7 @@ export function TweetsPage({ realtimeConnected = true }: { realtimeConnected?: b
           onChange={setDeleteLocalFiles}
           label={t("同时删除不再被其他推文引用的本地磁盘媒体文件")}
         />
+        <Checkbox checked={ignoreDeleted} onChange={setIgnoreDeleted} label={t("ignore.postOption")} />
       </div>
     </Modal>
 

@@ -313,3 +313,25 @@ it("shows a saved list at once and keeps posts that left X", async () => {
   await waitFor(() => expect(rechecked).toBe(true));
   await screen.findByText("Everything is loaded");
 });
+
+it("shows the copy stored on the server and deletes and ignores a post", async () => {
+  const user = userEvent.setup();
+  savedReply = { id: "p1", complete: true, items: [post("2", { savedMedia: 1, archived: true, localMedia: { m2: 55 } }), post("4")] };
+  window.history.replaceState(null, "", "/preview?kind=user_media&input=alice");
+  renderPage();
+  const tile = await screen.findByRole("checkbox", { name: /post 2/ });
+  expect(tile.querySelector("img")?.getAttribute("src")).toBe("/api/library/downloads/55/thumbnail");
+  expect(screen.getByRole("checkbox", { name: /post 4/ }).querySelector("img")?.getAttribute("src")).toContain("pbs.twimg.com");
+
+  await user.click(screen.getByRole("button", { name: /View.*post 2/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector("img")?.getAttribute("src")).toBe("/api/library/downloads/55/file");
+  expect(within(dialog).getByText("Showing the copy saved on the server")).toBeTruthy();
+
+  await user.click(within(dialog).getByRole("button", { name: "Delete & ignore" }));
+  const confirm = (await screen.findAllByRole("button", { name: "Delete & ignore" })).at(-1)!;
+  await user.click(confirm);
+  await waitFor(() => expect(calls.find((call) => call.path === "/api/ignored/posts")?.body).toMatchObject({ tweetId: "2", screenName: "alice", remove: true }));
+  expect(await within(dialog).findByRole("button", { name: "Download again" })).toBeTruthy();
+  expect(within(dialog).getByText("Ignored")).toBeTruthy();
+});

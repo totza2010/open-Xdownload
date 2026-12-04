@@ -16,13 +16,19 @@ export interface PreviewPost extends TweetData {
   /** Set once the post was sent to download from this preview. */
   state?: PostState;
   stateError?: string;
+  /** Media ID → download record of the copy stored on the server. */
+  localMedia?: Record<string, number>;
+  /** On the ignore list: later runs skip it. */
+  ignored?: boolean;
+  /** IDs of this post's media on the ignore list. */
+  ignoredMedia?: string[];
 }
 
 export type PostState = "queued" | "downloading" | "done" | "failed" | "canceled";
 
 export interface PreviewStatus {
   jobs: { id: number; status: JobStatus; message: string; total: number; done: number; failed: number }[];
-  posts: { id: string; state: PostState; error?: string; savedMedia: number; missingMedia?: number; archived: boolean }[];
+  posts: { id: string; state: PostState; error?: string; savedMedia: number; missingMedia?: number; archived: boolean; localMedia?: Record<string, number> }[];
 }
 
 export interface PreviewProfile {
@@ -98,7 +104,7 @@ export function applyStatus(posts: PreviewPost[], status: PreviewStatus | undefi
   const byId = new Map(status.posts.map((item) => [item.id, item]));
   return posts.map((post) => {
     const item = byId.get(post.id);
-    return item ? { ...post, state: item.state, stateError: item.error, savedMedia: item.savedMedia, missingMedia: item.missingMedia ?? 0, archived: item.archived } : post;
+    return item ? { ...post, state: item.state, stateError: item.error, savedMedia: item.savedMedia, missingMedia: item.missingMedia ?? 0, archived: item.archived, localMedia: item.localMedia ?? post.localMedia } : post;
   });
 }
 

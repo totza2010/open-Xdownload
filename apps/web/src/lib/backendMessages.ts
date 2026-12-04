@@ -304,6 +304,7 @@ export const backendMessages: Record<string, string> = {
   "媒体永久不可用": "Media permanently unavailable",
   "媒体因版权投诉已被 X 移除（DMCA），已跳过": "Removed by X after a copyright report (DMCA); skipped",
   "媒体在 X 上已不存在，已跳过": "No longer on X; skipped",
+  "缺少推文 ID": "The post ID is missing",
   "X 接口 queryId 可能已失效，请升级程序后重试: %w": "The X API queryId may have expired; upgrade the app and retry: ",
   "归档目录冲突": "Archive directory conflict",
   "归档目录 %s 已属于其他账号，需先分离已有文件": "archive directory {0} belongs to another account; separate the existing files first",

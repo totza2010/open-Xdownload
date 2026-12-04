@@ -2,7 +2,8 @@ import Checkbox from "@douyinfe/semi-ui/lib/es/checkbox";
 import { isWatchSchedule, watchableKinds } from "../lib/postPreview";
 import { localizeBackend, localizeTitle } from "../lib/backendText";
 import { t, useTranslation } from "../lib/i18n";
-import { Clock, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { Ban, Clock, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { IgnoredList } from "../components/preview/IgnoredList";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import React, { useMemo, useState } from "react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
@@ -84,6 +85,7 @@ export function SchedulesPage({
   useTranslation();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [ignoredOpen, setIgnoredOpen] = useState(false);
   const [status, setStatus] = useState("all");
   const [detailId, setDetailId] = useState<number | null>(null);
   const [editing, setEditing] = useState<EditingSchedule | null>(null);
@@ -179,14 +181,20 @@ export function SchedulesPage({
     <div className="workspace-page schedules-page">
       <div className="page-heading">
         <h1 className="page-title">{t("自动归档计划")}</h1>
-        <Button
-          theme="solid"
-          icon={<Plus size={16} />}
-          onClick={onOpenCreateModal}
-        >
-          {t("新建归档计划")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<Ban size={16} />} onClick={() => setIgnoredOpen(true)}>
+            {t("ignore.open")}
+          </Button>
+          <Button
+            theme="solid"
+            icon={<Plus size={16} />}
+            onClick={onOpenCreateModal}
+          >
+            {t("新建归档计划")}
+          </Button>
+        </div>
       </div>
+      <IgnoredList open={ignoredOpen} onClose={() => setIgnoredOpen(false)} />
       <div className="schedule-summary">
         <button
           type="button"

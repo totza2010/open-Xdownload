@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, ExternalLink, Eye, FileText, Film, Image as ImageIcon, Images, Loader2, Search, XCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, ExternalLink, Eye, FileText, Film, Image as ImageIcon, Images, Loader2, Search, Trash2, Undo2, XCircle } from "lucide-react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
 import { PreviewAccounts, PreviewProfileCard, previewAccountsKey } from "../components/preview/PreviewAccounts";
 import { SharedPost, type SharedPostLink } from "../components/preview/SharedPost";
@@ -10,9 +10,9 @@ import { formatDateTime, getErrorMessage } from "../components/common/CommonUI";
 import { Checkbox, Input, Select } from "../components/semi/controls";
 import { Tag } from "../components/semi/data";
 import { Alert, Empty, ListSkeleton, Progress } from "../components/semi/feedback";
-import { MediaModal } from "../components/semi/overlays";
+import { MediaModal, Popconfirm } from "../components/semi/overlays";
 import { toast } from "../components/semi/toast";
-import { ApiError, type ArchiveMode, type Media } from "../lib/api";
+import { ApiError, ignorePost, unignore, type ArchiveMode, type Media } from "../lib/api";
 import { localizeBackend } from "../lib/backendText";
 import { cn } from "../lib/cn";
 import { t, useTranslation } from "../lib/i18n";
@@ -123,6 +123,10 @@ function playableUrl(media: Media) {
 }
 
 const thumbnailOf = (media?: Media) => smallTwimgUrl(media?.previewUrl || media?.url);
+
+/** The download record of the copy of this media stored on the server, or 0. */
+const localOf = (post: PreviewPost, media?: Media) => (media?.id ? post.localMedia?.[media.id] ?? 0 : 0);
+const localFile = (id: number, part: "file" | "thumbnail" | "preview") => `/api/library/downloads/${id}/${part}`;
 
 export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?: boolean }) {
   const { i18n } = useTranslation();
@@ -246,6 +250,14 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
   });
 
   const posts = useMemo(() => applyStatus(state?.posts ?? [], status.data), [state?.posts, status.data]);
+  const markIgnored = useCallback((id: string, change: { ignored: boolean; removed?: boolean }) => {
+    setState((current) => current && {
+      ...current,
+      posts: current.posts.map((post) => post.id !== id ? post : change.removed ? { ...post, ignored: change.ignored, savedMedia: 0, missingMedia: 0, archived: false, localMedia: undefined } : { ...post, ignored: change.ignored }),
+      selected: change.ignored ? current.selected.filter((item) => item !== id) : current.selected,
+    });
+    if (change.removed) void client.invalidateQueries({ queryKey: previewAccountsKey });
+  }, [client, setState]);
   const selected = useMemo(() => new Set(state?.selected ?? []), [state?.selected]);
   const visible = useMemo(() => filterPosts(posts, { type, author, stored, hideReposts, from, to, sort }), [posts, type, author, stored, hideReposts, from, to, sort]);
   const authors = useMemo(() => {
@@ -519,6 +531,7 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
           selected={selected.has(visible[detailIndex].id)}
           offline={offlineThumbnails}
           onToggle={() => toggle(visible[detailIndex].id, false)}
+          onIgnored={markIgnored}
           onPrevious={detailIndex > 0 ? () => setDetailId(visible[detailIndex - 1].id) : undefined}
           onNext={detailIndex < visible.length - 1 ? () => setDetailId(visible[detailIndex + 1].id) : undefined}
           onClose={() => setDetailId(null)}
@@ -578,13 +591,15 @@ const PreviewTile = React.memo(function PreviewTile({ post, selected, offline, o
   useTranslation();
   const shown = resolveTweetDisplay(post).tweet;
   const media = post.media[0] ?? shown.media[0];
-  const thumbnail = offline ? undefined : thumbnailOf(media);
+  const local = localOf(post, media);
+  // A stored copy is served by this server, so it shows without reaching X (offline too).
+  const thumbnail = local ? localFile(local, "thumbnail") : offline ? undefined : thumbnailOf(media);
   const Icon = !media ? FileText : media.type === "photo" ? ImageIcon : Film;
   const label = `@${shown.author.screenName} · ${shown.text.slice(0, 80) || shown.id}`;
   return (
     <article className={cn("preview-tile", selected && "preview-tile-selected", (post.state === "queued" || post.state === "downloading") && "preview-tile-busy")}>
       <button type="button" className="preview-tile-media" role="checkbox" aria-checked={selected} aria-label={label} onClick={(event) => onToggle(post.id, event.shiftKey)}>
-        {thumbnail ? <img src={thumbnail} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : <span className="preview-tile-text">{shown.text || <Icon size={24} />}</span>}
+        {thumbnail ? <img src={thumbnail} alt="" loading="lazy" decoding="async" referrerPolicy={local ? undefined : "no-referrer"} /> : <span className="preview-tile-text">{shown.text || <Icon size={24} />}</span>}
         <span className="preview-tile-check" aria-hidden="true">{selected && <Check size={16} />}</span>
         <span className="preview-tile-badges">
           {media && <span className="preview-badge"><Icon size={12} aria-hidden="true" />{post.media.length > 1 ? post.media.length : null}</span>}
@@ -600,26 +615,50 @@ const PreviewTile = React.memo(function PreviewTile({ post, selected, offline, o
       <div className="preview-tile-meta">
         <time dateTime={shown.createdAt}>{formatDateTime(shown.createdAt)}</time>
         {post.goneAt && <Tag size="sm" tone="warning" title={t("preview.goneHint", { time: formatDateTime(post.goneAt) })}>{t("preview.gone")}</Tag>}
+        {post.ignored && <Tag size="sm" title={t("preview.ignoredHint")}>{t("preview.ignored")}</Tag>}
         {post.state ? <PostStateTag state={post.state} error={post.stateError} /> : isMissing(post) ? <Tag size="sm" tone="danger" title={t("preview.missingHint")}>{t("preview.missing")}</Tag> : isSaved(post) ? <Tag size="sm" tone="success">{t("preview.saved")}</Tag> : post.savedMedia > 0 ? <Tag size="sm" tone="warning">{t("preview.partSaved", { value0: post.savedMedia, value1: post.media.length })}</Tag> : null}
       </div>
     </article>
   );
 });
 
-function PreviewDetail({ post, position, selected, offline, onToggle, onPrevious, onNext, onClose }: {
+function PreviewDetail({ post, position, selected, offline, onToggle, onIgnored, onPrevious, onNext, onClose }: {
   post: PreviewPost;
   position: string;
   selected: boolean;
   offline: boolean;
   onToggle: () => void;
+  onIgnored: (id: string, change: { ignored: boolean; removed?: boolean }) => void;
   onPrevious?: () => void;
   onNext?: () => void;
   onClose: () => void;
 }) {
   useTranslation();
   const shown = resolveTweetDisplay(post).tweet;
-  const media = post.media.length > 0 ? post.media : shown.media;
+  const allMedia = post.media.length > 0 ? post.media : shown.media;
+  // Offline, only the copies stored on the server can be shown.
+  const media = offline ? allMedia.filter((item) => localOf(post, item)) : allMedia;
   const firstVideo = media.find((item) => item.type !== "photo");
+  const saved = post.savedMedia > 0 || post.archived;
+  const ignore = useMutation({
+    mutationFn: async (action: "ignore" | "remove" | "undo") => {
+      if (action === "undo") {
+        await unignore("tweet", post.id);
+        return { action, ignored: 0 };
+      }
+      const first = allMedia[0];
+      const result = await ignorePost({ tweetId: post.id, authorId: shown.author.id, screenName: shown.author.screenName, text: shown.text, previewUrl: first?.previewUrl || first?.url }, action === "remove");
+      return { action, ignored: result.ignored ?? 0, deletedFiles: result.deletedFiles };
+    },
+    onSuccess: ({ action, deletedFiles }) => {
+      onIgnored(post.id, { ignored: action !== "undo", removed: action === "remove" });
+      toast.success({
+        message: action === "undo" ? t("preview.unignored") : action === "remove" ? t("preview.removedIgnored") : t("preview.ignoredDone"),
+        description: deletedFiles ? t("同时移除了 {{value0}} 个本地文件", { value0: deletedFiles }) : undefined,
+      });
+    },
+    onError: (failure) => toast.error({ message: t("preview.ignoreFailed"), description: localizeBackend(getErrorMessage(failure)) }),
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement | null)?.closest("input, textarea, video, [role=combobox]")) return;
@@ -633,17 +672,18 @@ function PreviewDetail({ post, position, selected, offline, onToggle, onPrevious
     <MediaModal open onClose={onClose} title={position}>
       <div className="preview-detail">
         <div className="preview-detail-media">
-          {media.length === 0 || offline ? (
-            <div className="preview-detail-none"><Images size={32} aria-hidden="true" /><span>{offline && media.length > 0 ? t("preview.offline") : t("preview.noMedia")}</span></div>
+          {media.length === 0 ? (
+            <div className="preview-detail-none"><Images size={32} aria-hidden="true" /><span>{offline && allMedia.length > 0 ? t("preview.offline") : t("preview.noMedia")}</span></div>
           ) : (
-            media.map((item) =>
-              item.type === "photo" ? (
-                <img key={item.id || item.url} src={item.url || item.previewUrl} alt={item.altText ?? ""} referrerPolicy="no-referrer" />
+            media.map((item) => {
+              const local = localOf(post, item);
+              return item.type === "photo" ? (
+                <img key={item.id || item.url} src={local ? localFile(local, "file") : item.url || item.previewUrl} alt={item.altText ?? ""} referrerPolicy={local ? undefined : "no-referrer"} />
               ) : (
                 <video
                   key={item.id || item.url}
-                  src={playableUrl(item)}
-                  poster={item.previewUrl || undefined}
+                  src={local ? localFile(local, "file") : playableUrl(item)}
+                  poster={local ? localFile(local, "preview") : item.previewUrl || undefined}
                   controls
                   playsInline
                   autoPlay={item === firstVideo}
@@ -651,8 +691,8 @@ function PreviewDetail({ post, position, selected, offline, onToggle, onPrevious
                   loop={item.type === "animated_gif"}
                   preload={item === firstVideo ? "auto" : "metadata"}
                 />
-              ),
-            )
+              );
+            })
           )}
         </div>
         <div className="preview-detail-info">
@@ -669,6 +709,24 @@ function PreviewDetail({ post, position, selected, offline, onToggle, onPrevious
           {/^https?:\/\//i.test(shown.url) && <a className="inline-flex items-center gap-1 text-sm text-brand-600" href={shown.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />{t("archive.original")}</a>}
           {post.state && <PostStateTag state={post.state} error={post.stateError} />}
           {post.state === "failed" && post.stateError && <p className="text-xs text-danger break-words">{localizeBackend(post.stateError)}</p>}
+          {media.some((item) => localOf(post, item)) && <p className="text-xs text-fg-muted">{t("preview.localCopy")}</p>}
+          <div className="preview-ignore-actions">
+            {post.ignored ? (
+              <>
+                <Tag size="sm" title={t("preview.ignoredHint")}>{t("preview.ignored")}</Tag>
+                <Button size="small" icon={<Undo2 size={14} />} loading={ignore.isPending} onClick={() => ignore.mutate("undo")}>{t("preview.unignore")}</Button>
+              </>
+            ) : (
+              <>
+                <Button size="small" icon={<Ban size={14} />} loading={ignore.isPending && ignore.variables === "ignore"} disabled={ignore.isPending} onClick={() => ignore.mutate("ignore")}>{t("preview.ignore")}</Button>
+                {saved && (
+                  <Popconfirm danger title={t("preview.removeIgnoreTitle")} description={t("preview.removeIgnoreHint")} okText={t("preview.removeIgnore")} onConfirm={() => ignore.mutate("remove")}>
+                    <Button size="small" type="danger" icon={<Trash2 size={14} />} loading={ignore.isPending && ignore.variables === "remove"} disabled={ignore.isPending}>{t("preview.removeIgnore")}</Button>
+                  </Popconfirm>
+                )}
+              </>
+            )}
+          </div>
           <div className="preview-detail-actions">
             <Button icon={<ChevronLeft size={16} />} aria-label={t("preview.previous")} disabled={!onPrevious} onClick={onPrevious} />
             <Button type="primary" theme={selected ? "light" : "solid"} icon={selected ? <Check size={16} /> : undefined} aria-pressed={selected} onClick={onToggle}>
