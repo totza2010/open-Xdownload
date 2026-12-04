@@ -55,7 +55,9 @@ func TestBothArchiveResumesLocalMediaWithoutRepeatingTimeline(t *testing.T) {
 		t.Fatalf("outer checkpoint lost local replay: %+v, %v", cp, err)
 	}
 	stats, err = manager.archiveUsers(ctx, ctx, job, cfg, pool, nil, nil, 0, 1)
-	if err != nil || stats.Failed != 101 || stats.Users != 1 || len(requests) != 1 {
+	// Two requests: the tweet timeline once, then the media timeline that both mode walks
+	// after it. The tweet timeline is not walked again on resume.
+	if err != nil || stats.Failed != 101 || stats.Users != 1 || len(requests) != 2 {
 		t.Fatalf("local replay restarted or counted user twice: users=%d, failed=%d, %v, requests=%d", stats.Users, stats.Failed, err, len(requests))
 	}
 	if _, ok, err := store.LoadJobCheckpoint(ctx, job.ID); err != nil || ok {

@@ -2271,7 +2271,13 @@ func (m *Manager) archiveUserWithBudget(ctx context.Context, saveCtx context.Con
 			stats.Issues = append(stats.Issues, fmt.Sprintf("读取 @%s 的推文时间线失败: %v", fallbackUserName(user), err))
 			return stats, nil
 		}
-		return stats, nil
+		if job.ArchiveMode == storage.ArchiveTweets {
+			return stats, nil
+		}
+		// X only serves the newest ~3200 posts of the tweet timeline, replies and text
+		// included, so for an active account it ends long before the media do. The media
+		// timeline reaches further back: walk it too, so older media are not left behind.
+		// Media the tweet timeline already saved are skipped as known.
 	}
 
 	opts := parserOptionsFromConfig(cfg)
@@ -2284,7 +2290,10 @@ func (m *Manager) archiveUserWithBudget(ctx context.Context, saveCtx context.Con
 		fullScan = mediaFullScanDue(entity, time.Now())
 		if !fullScan {
 			if user.MediaCount > 0 && entity.MediaCount.Valid && user.MediaCount <= int(entity.MediaCount.Int64) {
-				stats.SkippedUsers++
+				if job.ArchiveMode != storage.ArchiveBoth {
+					// In both mode the user was not skipped: the tweet timeline ran.
+					stats.SkippedUsers++
+				}
 				return stats, nil
 			}
 			opts.StopAtTweetID = entity.LastSeenTweetID
