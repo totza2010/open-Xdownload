@@ -26,17 +26,20 @@ func archiveTestPool(t *testing.T, cfg *config.AppConfig, handler http.HandlerFu
 	cfg.ProxyURL = server.URL
 	cfg.AuthToken, cfg.CSRFToken = "primary", "csrf"
 	cfg.AdditionalCookies = "auth_token=backup; ct0=csrf-backup"
-	transport, err := httpx.Transport(cfg.ProxyURL)
-	if err != nil {
-		t.Fatal(err)
+	// Media downloads use their own transport (httpx.MediaTransport); point both at the server.
+	for _, open := range []func(string) (*http.Transport, error){httpx.Transport, httpx.MediaTransport} {
+		transport, err := open(cfg.ProxyURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport.Proxy = nil
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		transport.TLSClientConfig.ServerName = "127.0.0.1"
+		t.Cleanup(transport.CloseIdleConnections)
 	}
-	transport.Proxy = nil
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
-	}
-	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	transport.TLSClientConfig.ServerName = "127.0.0.1"
-	t.Cleanup(transport.CloseIdleConnections)
 	pool, err := xclient.NewPool(*cfg)
 	if err != nil {
 		t.Fatal(err)

@@ -1254,3 +1254,24 @@ func TestDownloadKeepsCreateTemp0600Mode(t *testing.T) {
 		t.Fatalf("downloaded file perm = %04o, want owner-only (0600 from os.CreateTemp)", perm)
 	}
 }
+
+// Each video download asks for its own connection; photos keep reusing connections.
+func TestOpenClosesTheConnectionAfterAVideo(t *testing.T) {
+	closed := map[string]bool{}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		closed[r.URL.Host] = r.Close
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("media bytes"))
+	}))
+	defer proxy.Close()
+	for _, rawURL := range []string{"http://video.twimg.com/v.mp4", "http://pbs.twimg.com/p.jpg"} {
+		response, err := New().Open(context.Background(), rawURL, Options{ProxyURL: proxy.URL})
+		if err != nil {
+			t.Fatalf("Open(%s): %v", rawURL, err)
+		}
+		_ = response.Body.Close()
+	}
+	if !closed["video.twimg.com"] || closed["pbs.twimg.com"] {
+		t.Fatalf("connection close per host = %v, want only the video closed", closed)
+	}
+}

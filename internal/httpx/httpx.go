@@ -9,6 +9,7 @@ package httpx
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -327,11 +328,29 @@ var (
 //     （见 Client），域名解析后的链路本地地址无法在本地可靠拦截——这是部署方
 //     选择代理时接受的信任边界。
 func Transport(proxyURL string) (*http.Transport, error) {
+	return cachedTransport(proxyURL, false)
+}
+
+// MediaTransport is Transport for media file downloads, limited to HTTP/1.1.
+//
+// Over HTTP/2 every concurrent download to video.twimg.com shares one connection, and
+// that connection stays open for as long as downloads keep it busy. One kept open for an
+// hour gave about 0.45 MB/s across four downloads, while a new connection from the same
+// host fetched the same kind of files at over 10 MB/s, and large videos then hit the
+// download timeout. With HTTP/1.1 each concurrent download has its own connection.
+func MediaTransport(proxyURL string) (*http.Transport, error) {
+	return cachedTransport(proxyURL, true)
+}
+
+func cachedTransport(proxyURL string, http1Only bool) (*http.Transport, error) {
 	proxyURL = strings.TrimSpace(proxyURL)
 	if err := ValidateProxyURL(proxyURL); err != nil {
 		return nil, err
 	}
 	key := "\x00" + proxyURL
+	if http1Only {
+		key = "media\x00" + proxyURL
+	}
 	transportsMu.Lock()
 	defer transportsMu.Unlock()
 	if entry, ok := transports[key]; ok {
@@ -341,12 +360,16 @@ func Transport(proxyURL string) (*http.Transport, error) {
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           guardDialContext,
-		ForceAttemptHTTP2:     true,
+		ForceAttemptHTTP2:     !http1Only,
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   100,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
+	}
+	if http1Only {
+		// A non-nil empty map turns off the HTTP/2 upgrade during the TLS handshake.
+		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	}
 	if proxyURL != "" {
 		parsed, err := url.Parse(proxyURL)

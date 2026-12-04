@@ -498,6 +498,10 @@ func (d *Downloader) Open(ctx context.Context, rawURL string, options Options) (
 			return nil, reqErr
 		}
 		request.Header.Set("User-Agent", defaultUserAgent)
+		// A video gets a new connection: a connection kept busy for a long time by video
+		// downloads slowed to a fraction of what a new one gets (see httpx.MediaTransport).
+		// The extra handshake is small next to a video; photos keep reusing connections.
+		request.Close = isVideoHost(parsedURL.Hostname())
 
 		response, doErr := client.Do(request)
 		if doErr != nil {
@@ -560,7 +564,7 @@ func shouldRetryOpenError(ctx context.Context, err error) bool {
 // transportForProxy 返回按代理地址复用的 Transport（底层拨号带链路本地防护）。
 // 空代理也返回受保护的直连 Transport，并尊重环境变量代理。
 func transportForProxy(proxyURL string) (*http.Transport, error) {
-	return httpx.Transport(proxyURL)
+	return httpx.MediaTransport(proxyURL)
 }
 
 // isAllowedTwimgHost 报告 host 是否为 twimg.com 或其子域。
@@ -578,6 +582,12 @@ func isAllowedTwimgHost(host string) bool {
 func isPhotoSizingHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	return host == "pbs.twimg.com" || strings.HasSuffix(host, ".pbs.twimg.com")
+}
+
+// isVideoHost reports whether host serves X videos (video.twimg.com).
+func isVideoHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return host == "video.twimg.com"
 }
 
 var unsupportedFilenameChars = regexp.MustCompile(`[/\\:*?"<>\|]`)

@@ -43,21 +43,24 @@ func archiveMediaRefreshClient(t *testing.T, store *storage.Store, cfg config.Ap
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
 	cfg.ProxyURL = server.URL
-	transport, err := httpx.Transport(cfg.ProxyURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport.Proxy = nil
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if strings.Contains(address, "twimg.com:") {
-			address = server.Listener.Addr().String()
+	// Media downloads use their own transport (httpx.MediaTransport); point both at the server.
+	for _, open := range []func(string) (*http.Transport, error){httpx.Transport, httpx.MediaTransport} {
+		transport, err := open(cfg.ProxyURL)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return (&net.Dialer{}).DialContext(ctx, network, address)
+		transport.Proxy = nil
+		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if strings.Contains(address, "twimg.com:") {
+				address = server.Listener.Addr().String()
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		}
+		transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		transport.TLSClientConfig.ServerName = "127.0.0.1"
+		t.Cleanup(transport.CloseIdleConnections)
 	}
-	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	transport.TLSClientConfig.ServerName = "127.0.0.1"
-	t.Cleanup(transport.CloseIdleConnections)
-	cfg, err = store.UpdateConfig(context.Background(), cfg)
+	cfg, err := store.UpdateConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
