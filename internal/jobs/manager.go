@@ -783,6 +783,7 @@ func (m *Manager) processTweetLink(ctx context.Context, saveCtx context.Context,
 		return
 	}
 	downloaded, unavailable, unresolved := 0, 0, 0
+	notes := []string{}
 	lastProgressSave := time.Time{}
 	for index, media := range tweet.Media {
 		if ctx.Err() != nil {
@@ -818,6 +819,7 @@ func (m *Manager) processTweetLink(ctx context.Context, saveCtx context.Context,
 		}
 		if result.unavailable {
 			unavailable++
+			notes = append(notes, result.note)
 		} else {
 			downloaded++
 		}
@@ -843,13 +845,13 @@ func (m *Manager) processTweetLink(ctx context.Context, saveCtx context.Context,
 		job.Message = "下载部分完成：" + job.Error
 	}
 	mediaStatus := "completed"
-	if unresolved > 0 || unavailable > 0 {
+	if unresolved > 0 {
 		mediaStatus = "partial"
 		if downloaded == 0 {
 			mediaStatus = "failed"
 		}
 	}
-	if err := m.store.SetTweetMediaResult(saveCtx, job.ID, tweet.ID, mediaStatus, job.Error); err != nil {
+	if err := m.store.SetTweetMediaResult(saveCtx, job.ID, tweet.ID, mediaStatus, strings.Join(append(nonEmpty(job.Error), uniqueNotes(notes)...), "; ")); err != nil {
 		m.fail(saveCtx, job, "", err)
 		return
 	}
@@ -1156,6 +1158,8 @@ func (m *Manager) download(ctx context.Context, saveCtx context.Context, job sto
 type mediaDownloadResult struct {
 	skipped     bool
 	unavailable bool
+	// note says why unavailable media was skipped; the post keeps it as its mark.
+	note string
 }
 
 // FetchTweetWithAuth 在账号池存在可用 X 账号时通过已认证 GraphQL 拉取单条推文，
@@ -1212,7 +1216,7 @@ func (m *Manager) downloadMediaWithContext(ctx context.Context, saveCtx context.
 		return mediaDownloadResult{}, err
 	}
 	if unavailable {
-		return mediaDownloadResult{skipped: true, unavailable: true}, nil
+		return mediaDownloadResult{skipped: true, unavailable: true, note: unavailableMediaNote(m.store.UnavailableMediaError(saveCtx, mediaURL))}, nil
 	}
 	target, err := filestore.New(cfg)
 	if err != nil {
@@ -1254,27 +1258,8 @@ func (m *Manager) downloadMediaWithContext(ctx context.Context, saveCtx context.
 	}
 	result, err := target.SaveMedia(ctx, m.downloader, mediaURL, dir, filenameHint, options)
 	if err != nil {
-		if isPermanentlyUnavailableMediaError(err) {
-			// 需要两次独立观察才标记为永久不可用：CDN 瞬时 404 不应让媒体半年不重试。
-			// 判断依据：failed_media 表中是否已有该 URL 的记录（首次下载失败时会写入）。
-			// 首次 → 只走正常失败流程（写 failed_media）；
-			// 二次 → 确认为永久不可用，写入 unavailable_media 黑名单并跳过。
-			previouslyFailed, checkErr := m.store.HasPermanentFailedMediaForURL(saveCtx, mediaURL)
-			if checkErr != nil {
-				log.Printf("check permanent failed media for %s: %v", mediaURL, checkErr)
-			} else if previouslyFailed {
-				// 二次确认 → 标记永久不可用。
-				if markErr := m.store.UpsertUnavailableMedia(saveCtx, storage.UnavailableMedia{
-					MediaURL: mediaURL,
-					TweetID:  tweetID,
-					Error:    err.Error(),
-				}); markErr != nil {
-					return mediaDownloadResult{}, fmt.Errorf("记录永久不可用媒体失败: %v: %w", markErr, err)
-				}
-				_, _ = m.store.CreateFailedMedia(saveCtx, storage.FailedMedia{JobID: job.ID, MediaURL: mediaURL, Error: err.Error()})
-				return mediaDownloadResult{skipped: true, unavailable: true}, nil
-			}
-			// 首次观察：走正常失败流程，不标记 unavailable_media。
+		if result, handled, markErr := m.markUnavailableMedia(saveCtx, job, tweetID, mediaURL, err); handled {
+			return result, markErr
 		}
 		return mediaDownloadResult{}, err
 	}
@@ -2728,6 +2713,7 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 		}
 		succeeded := 0
 		tweetErrors := []string{}
+		tweetNotes := []string{}
 		for mediaIndex, media := range tweet.Media {
 			workIdx := workIndexByPos[tweetIdx][mediaIndex]
 			if workIdx < 0 {
@@ -2772,9 +2758,9 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 				continue
 			}
 			if out.result.unavailable {
-				tweetErrors = append(tweetErrors, "媒体永久不可用")
-				stats.Failed++
-				stats.Issues = append(stats.Issues, fmt.Sprintf("推文 %s 的媒体 %d 永久不可用", tweet.ID, mediaIndex+1))
+				// Skipped and marked on the post: nothing to retry, the archive goes on.
+				tweetNotes = append(tweetNotes, out.result.note)
+				stats.SkippedMedia++
 			} else {
 				succeeded++
 				if out.result.skipped {
@@ -2797,7 +2783,7 @@ func (m *Manager) archiveTweetsBatch(ctx context.Context, saveCtx context.Contex
 		if len(tweet.Media) == 0 {
 			status = "not_requested"
 		}
-		if err := m.store.SetTweetMediaResult(saveCtx, job.ID, tweet.ID, status, strings.Join(tweetErrors, "; ")); err != nil {
+		if err := m.store.SetTweetMediaResult(saveCtx, job.ID, tweet.ID, status, strings.Join(append(tweetErrors, uniqueNotes(tweetNotes)...), "; ")); err != nil {
 			return stats, err
 		}
 		if status == "completed" {
@@ -3003,7 +2989,7 @@ func (m *Manager) retryFailedTweets(ctx context.Context, saveCtx context.Context
 		failed := false
 		downloadable := false
 		succeeded := 0
-		var mediaErrors []string
+		var mediaErrors, mediaNotes []string
 		var lastErr error
 		for index, media := range tweet.Media {
 			mediaURL := bestMediaURL(media)
@@ -3032,7 +3018,7 @@ func (m *Manager) retryFailedTweets(ctx context.Context, saveCtx context.Context
 				break
 			}
 			if result.unavailable {
-				mediaErrors = append(mediaErrors, "媒体永久不可用")
+				mediaNotes = append(mediaNotes, result.note)
 			} else {
 				succeeded++
 			}
@@ -3050,7 +3036,7 @@ func (m *Manager) retryFailedTweets(ctx context.Context, saveCtx context.Context
 				status = "partial"
 			}
 		}
-		if err := m.store.SetTweetMediaResult(saveCtx, item.JobID, tweet.ID, status, strings.Join(mediaErrors, "; ")); err != nil {
+		if err := m.store.SetTweetMediaResult(saveCtx, item.JobID, tweet.ID, status, strings.Join(append(mediaErrors, uniqueNotes(mediaNotes)...), "; ")); err != nil {
 			return retried, err
 		}
 		if !downloadable {
@@ -3068,7 +3054,7 @@ func (m *Manager) retryFailedTweets(ctx context.Context, saveCtx context.Context
 			if err := m.store.DeleteFailedTweet(saveCtx, item.ID); err != nil {
 				return retried, err
 			}
-			if len(mediaErrors) == 0 {
+			if len(mediaErrors) == 0 && len(mediaNotes) == 0 {
 				retried++
 			}
 		} else if ctx.Err() == nil {
@@ -3126,7 +3112,75 @@ func isPermanentlyUnavailableMediaError(err error) bool {
 	if statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone {
 		return true
 	}
-	return statusErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(statusErr.Payload), "dmca")
+	return isDMCAMediaError(err)
+}
+
+// isDMCAMediaError reports X's answer for media taken down after a copyright report:
+// HTTP 403 {"error_code":2,"error_response":"Dmcaed"}.
+func isDMCAMediaError(err error) bool {
+	var statusErr *downloader.HTTPStatusError
+	return errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(statusErr.Payload), "dmca")
+}
+
+// markUnavailableMedia records media X no longer serves, so that the post is skipped
+// and marked instead of failing again and again. A DMCA answer says so outright and
+// is enough; a 404/410 can be a passing CDN error and needs a second observation (a
+// failed_media row from an earlier attempt). handled is false when the error is not
+// (yet) a confirmed permanent one.
+func (m *Manager) markUnavailableMedia(saveCtx context.Context, job storage.Job, tweetID, mediaURL string, downloadErr error) (mediaDownloadResult, bool, error) {
+	if !isPermanentlyUnavailableMediaError(downloadErr) {
+		return mediaDownloadResult{}, false, nil
+	}
+	dmca := isDMCAMediaError(downloadErr)
+	if !dmca {
+		previouslyFailed, checkErr := m.store.HasPermanentFailedMediaForURL(saveCtx, mediaURL)
+		if checkErr != nil {
+			log.Printf("check permanent failed media for %s: %v", mediaURL, checkErr)
+			return mediaDownloadResult{}, false, nil
+		}
+		if !previouslyFailed {
+			return mediaDownloadResult{}, false, nil
+		}
+	}
+	if markErr := m.store.UpsertUnavailableMedia(saveCtx, storage.UnavailableMedia{MediaURL: mediaURL, TweetID: tweetID, Error: downloadErr.Error()}); markErr != nil {
+		return mediaDownloadResult{}, true, fmt.Errorf("记录永久不可用媒体失败: %v: %w", markErr, downloadErr)
+	}
+	if !dmca {
+		_, _ = m.store.CreateFailedMedia(saveCtx, storage.FailedMedia{JobID: job.ID, MediaURL: mediaURL, Error: downloadErr.Error()})
+	}
+	return mediaDownloadResult{skipped: true, unavailable: true, note: unavailableMediaNote(downloadErr.Error())}, true, nil
+}
+
+// uniqueNotes drops repeats: a post with four removed photos needs the mark once.
+func uniqueNotes(notes []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, note := range notes {
+		if note != "" && !seen[note] {
+			seen[note] = true
+			out = append(out, note)
+		}
+	}
+	return out
+}
+
+func nonEmpty(values ...string) []string {
+	out := []string{}
+	for _, value := range values {
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// unavailableMediaNote is the mark a post gets for media that was skipped because X no
+// longer serves it.
+func unavailableMediaNote(reason string) string {
+	if strings.Contains(strings.ToLower(reason), "dmca") {
+		return "媒体因版权投诉已被 X 移除（DMCA），已跳过"
+	}
+	return "媒体在 X 上已不存在，已跳过"
 }
 
 // isDiskFatalError 报告 err 是否为磁盘/文件系统致命错误（空间不足/权限/只读），

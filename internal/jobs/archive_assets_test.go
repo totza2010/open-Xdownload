@@ -496,8 +496,9 @@ func TestFailedQueueRetryUpdatesArchivedMediaResult(t *testing.T) {
 		wantRetried  int
 	}{
 		{name: "success", code: http.StatusOK, status: "completed", wantRetried: 1},
-		{name: "permanent", code: http.StatusNotFound, status: "failed"},
-		{name: "partial", code: http.StatusGone, status: "partial", partial: true},
+		// Media X confirmed gone is skipped and marked on the post, which leaves the queue.
+		{name: "permanent", code: http.StatusNotFound, status: "completed"},
+		{name: "partial", code: http.StatusGone, status: "completed", partial: true},
 		{name: "empty", status: "failed", empty: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -563,6 +564,9 @@ func TestFailedQueueRetryUpdatesArchivedMediaResult(t *testing.T) {
 			archived, err := store.GetTweet(ctx, tweet.ID)
 			if err != nil || archived.MediaStatus != scenario.status || archived.Text != tweet.Text {
 				t.Fatalf("archived result: %+v %v", archived, err)
+			}
+			if gone := scenario.code == http.StatusNotFound || scenario.code == http.StatusGone; gone != strings.Contains(archived.MediaError, "已不存在") {
+				t.Fatalf("media mark = %q", archived.MediaError)
 			}
 			remaining, err := store.ListFailedTweets(ctx, 10)
 			if err != nil || len(remaining) != 0 {

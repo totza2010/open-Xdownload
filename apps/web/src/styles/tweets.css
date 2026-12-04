@@ -262,6 +262,17 @@
   overflow-wrap: anywhere;
 }
 
+.tweet-media-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--fg-muted, var(--semi-color-text-2));
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
 /* 主媒体：1 张全宽，2 张并排，3 张左大右小，4 张九宫格。 */
 .tweet-media {
   position: relative;

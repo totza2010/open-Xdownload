@@ -545,49 +545,37 @@ func TestDownloadMediaCachesPermanentlyUnavailableMedia(t *testing.T) {
 	useLegacyTestDownloader(t, manager)
 	cfg := config.AppConfig{DownloadDir: root}
 
-	// 首次观察：DMCA 403 返回错误（调用方会写 failed_media），不写 unavailable_media。
-	first, firstErr := manager.downloadMedia(ctx, ctx, job, cfg, server.URL+"/media.mp4", "tweet-1", root, "media", false, time.Time{})
-	if firstErr == nil {
-		t.Fatalf("first download should return error for first observation, got result %+v", first)
+	// X says DMCA outright: the first answer marks the media and skips it, with no
+	// failure to retry.
+	first, err := manager.downloadMedia(ctx, ctx, job, cfg, server.URL+"/media.mp4", "tweet-1", root, "media", false, time.Time{})
+	if err != nil {
+		t.Fatalf("first download: %v", err)
+	}
+	if !first.skipped || !first.unavailable || !strings.Contains(first.note, "DMCA") {
+		t.Fatalf("first result = %+v, want skipped and marked as DMCA", first)
 	}
 	if requests.Load() != 1 {
 		t.Fatalf("HTTP requests after first download = %d, want 1", requests.Load())
 	}
-	// 模拟调用方写 failed_media（archiveTweetsWithSeen 会做这一步）。
-	if _, err := store.CreateFailedMedia(ctx, storage.FailedMedia{JobID: job.ID, MediaURL: server.URL + "/media.mp4", Error: firstErr.Error()}); err != nil {
-		t.Fatalf("create failed media: %v", err)
-	}
 
-	// 二次确认：同一 URL 再次 DMCA，failed_media 已有记录 → 写入 unavailable_media 并跳过。
+	// Later runs skip it from unavailable_media without asking X again, keeping the mark.
 	second, err := manager.downloadMedia(ctx, ctx, job, cfg, server.URL+"/media.mp4", "tweet-1", root, "media", false, time.Time{})
 	if err != nil {
 		t.Fatalf("second download: %v", err)
 	}
-	if !second.skipped || !second.unavailable {
-		t.Fatalf("second result = %+v, want cached permanently unavailable", second)
+	if !second.skipped || !second.unavailable || !strings.Contains(second.note, "DMCA") {
+		t.Fatalf("second result = %+v, want cached DMCA mark", second)
 	}
-	if requests.Load() != 2 {
-		t.Fatalf("HTTP requests after second download = %d, want 2", requests.Load())
-	}
-
-	// 三次调用应从 unavailable_media 缓存跳过（不再发 HTTP 请求）。
-	third, err := manager.downloadMedia(ctx, ctx, job, cfg, server.URL+"/media.mp4", "tweet-1", root, "media", false, time.Time{})
-	if err != nil {
-		t.Fatalf("third download: %v", err)
-	}
-	if !third.skipped || !third.unavailable {
-		t.Fatalf("third result = %+v, want cached permanently unavailable", third)
-	}
-	if requests.Load() != 2 {
-		t.Fatalf("HTTP requests after cached download = %d, want 2 (no new request)", requests.Load())
+	if requests.Load() != 1 {
+		t.Fatalf("HTTP requests after cached download = %d, want 1 (no new request)", requests.Load())
 	}
 
 	failed, err := store.ListFailedMediaForJobs(ctx, []int64{job.ID})
 	if err != nil {
 		t.Fatalf("list failed media: %v", err)
 	}
-	if len(failed) < 1 || !strings.Contains(failed[0].Error, "Dmcaed") {
-		t.Fatalf("failed media = %#v, want at least one DMCA record", failed)
+	if len(failed) != 0 {
+		t.Fatalf("failed media = %#v, want none for media taken down by DMCA", failed)
 	}
 }
 

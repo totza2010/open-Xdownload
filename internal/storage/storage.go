@@ -4026,6 +4026,15 @@ func (s *Store) GetUnavailableMedia(ctx context.Context, mediaURL string) (*Unav
 	return &item, nil
 }
 
+// UnavailableMediaError returns why a media URL was marked as gone from X, or "".
+func (s *Store) UnavailableMediaError(ctx context.Context, mediaURL string) string {
+	var reason string
+	if err := s.db.GetContext(ctx, &reason, `SELECT error FROM unavailable_media WHERE media_url = ?`, mediaURL); err != nil {
+		return ""
+	}
+	return reason
+}
+
 func (s *Store) UpsertUnavailableMedia(ctx context.Context, item UnavailableMedia) error {
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `

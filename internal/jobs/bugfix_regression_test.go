@@ -1169,3 +1169,64 @@ func TestAssetMigrationDisabledErrorAndSamePolicyFastPath(t *testing.T) {
 		t.Fatal("os.ErrNotExist not classified as NotExist")
 	}
 }
+
+// Media X took down after a copyright report is skipped and marked on its post on the
+// first answer: the archive goes on, nothing waits in the retry queue, and the job does
+// not count it as a failure.
+func TestDMCAMediaIsSkippedAndMarkedInArchive(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	useLegacyStorage(t, store)
+
+	ctx := context.Background()
+	cfg := config.AppConfig{DownloadDir: t.TempDir(), StorageType: config.StorageLocal}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ok.jpg" {
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("jpeg bytes"))
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error_code":2,"error_response":"Dmcaed"}`))
+	}))
+	defer server.Close()
+
+	job, err := store.CreateArchiveJob(ctx, storage.JobDraft{Kind: storage.JobKindUser, Input: "alice", ArchiveMode: storage.ArchiveBoth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := xapi.User{ID: "u1", ScreenName: "alice", Name: "Alice"}
+	if _, err := store.UpsertUser(ctx, storageUser(user)); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewManager(store, parser.NewService(), NewEventBus())
+	useLegacyTestDownloader(t, manager)
+	entity, dir, err := manager.ensureUserEntity(ctx, cfg, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tweets := []parser.TweetData{
+		{ID: "1958434892058128883", Author: parser.Author{ID: "u1", ScreenName: "alice"}, Media: []parser.Media{{ID: "m1", Type: parser.MediaVideo, BestURL: server.URL + "/removed.mp4"}}},
+		{ID: "1958434892058128884", Author: parser.Author{ID: "u1", ScreenName: "alice"}, Media: []parser.Media{{ID: "m2", Type: parser.MediaPhoto, BestURL: server.URL + "/ok.jpg"}}},
+	}
+	stats, err := manager.archiveTweetsBatch(ctx, ctx, job, cfg, user, entity, dir, tweets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Failed != 0 || stats.Downloaded != 1 || stats.SkippedMedia != 1 || len(stats.Issues) != 0 {
+		t.Fatalf("stats = %+v, want 1 downloaded, 1 skipped, no failures", stats)
+	}
+	archived, err := store.GetTweet(ctx, tweets[0].ID)
+	if err != nil || archived.MediaStatus != "completed" || !strings.Contains(archived.MediaError, "DMCA") {
+		t.Fatalf("removed post = %q %q (err=%v), want completed and marked", archived.MediaStatus, archived.MediaError, err)
+	}
+	if queued, err := store.CountFailedTweets(ctx); err != nil || queued != 0 {
+		t.Fatalf("failed tweets = %d (err=%v), want 0", queued, err)
+	}
+	if failed, err := store.ListFailedMediaForJobs(ctx, []int64{job.ID}); err != nil || len(failed) != 0 {
+		t.Fatalf("failed media = %+v (err=%v), want none", failed, err)
+	}
+}

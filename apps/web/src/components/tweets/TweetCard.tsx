@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  Ban,
   Bookmark,
   BookOpen,
   Check,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import type { DownloadRecord, Media, TweetArticle, TweetData, TweetMetrics, TweetPoll } from "../../lib/api";
 import type { ArchivedTweet } from "../../lib/archive";
+import { localizeBackend } from "../../lib/backendText";
 import { t, useTranslation } from "../../lib/i18n";
 import { copyToClipboard, formatDateTime } from "../common/CommonUI";
 import { AuthorMenu } from "./AuthorMenu";
@@ -449,7 +451,13 @@ export const TweetCard = React.memo(function TweetCard({
             {display.quotes.map(quote => <QuoteCard key={quote.id} quote={quote} quoteDownloads={byRelated.get(quote.id) ?? []} compact={compact} highlight={highlight} offlineThumbnails={offlineThumbnails} onOpen={record => onOpenMedia(tweet.id, record)} />)}
             {display.missingQuoteId && <a className="tweet-note" href={`/tweets?id=${encodeURIComponent(display.missingQuoteId)}`}>{t("archive.quoteUnavailable", { id: display.missingQuoteId })}</a>}
             {shown.media.length > 0 && main.length === 0 && tweet.mediaStatus !== "not_requested" && <Tag tone="warning">{t("archive.mediaMissing")}</Tag>}
-            {tweet.mediaError && <p className="tweet-media-error">{tweet.mediaError}</p>}
+            {tweet.mediaError && (
+              // A finished post only carries notes about media X no longer serves, which was skipped.
+              <p className={tweet.mediaStatus === "completed" ? "tweet-media-note" : "tweet-media-error"}>
+                {tweet.mediaStatus === "completed" && <Ban size={12} aria-hidden="true" />}
+                {localizeBackend(tweet.mediaError)}
+              </p>
+            )}
             {shown.metrics && <MetricsRow metrics={shown.metrics} />}
             {tweet.tags && tweet.tags.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1">

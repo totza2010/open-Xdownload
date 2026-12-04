@@ -231,7 +231,7 @@ func (m *Manager) downloadAssetMediaWithTweet(ctx, saveCtx context.Context, job 
 		return mediaDownloadResult{}, err
 	}
 	if unavailable {
-		return mediaDownloadResult{skipped: true, unavailable: true}, nil
+		return mediaDownloadResult{skipped: true, unavailable: true, note: unavailableMediaNote(m.store.UnavailableMediaError(saveCtx, mediaURL))}, nil
 	}
 	kind := config.AssetVideo
 	mediaType := parser.MediaVideo
@@ -366,21 +366,8 @@ func (m *Manager) downloadAssetMediaWithTweet(ctx, saveCtx context.Context, job 
 			}
 			result, downloadErr := m.downloader.DownloadWithOptions(ctx, mediaURL, dir, "source", downloader.Options{ModTime: published, LargePhoto: photo, ProxyURL: cfg.ProxyURL, MaxFilenameLength: 120})
 			if downloadErr != nil {
-				if isPermanentlyUnavailableMediaError(downloadErr) {
-					previouslyFailed, checkErr := m.store.HasPermanentFailedMediaForURL(saveCtx, mediaURL)
-					if checkErr != nil {
-						log.Printf("check permanent failed media for %s: %v", mediaURL, checkErr)
-					} else if previouslyFailed {
-						if markErr := m.store.UpsertUnavailableMedia(saveCtx, storage.UnavailableMedia{
-							MediaURL: mediaURL,
-							TweetID:  tweetID,
-							Error:    downloadErr.Error(),
-						}); markErr != nil {
-							return mediaDownloadResult{}, fmt.Errorf("记录永久不可用媒体失败: %v: %w", markErr, downloadErr)
-						}
-						_, _ = m.store.CreateFailedMedia(saveCtx, storage.FailedMedia{JobID: job.ID, MediaURL: mediaURL, Error: downloadErr.Error()})
-						return mediaDownloadResult{skipped: true, unavailable: true}, nil
-					}
+				if result, handled, markErr := m.markUnavailableMedia(saveCtx, job, tweetID, mediaURL, downloadErr); handled {
+					return result, markErr
 				}
 				return mediaDownloadResult{}, downloadErr
 			}
