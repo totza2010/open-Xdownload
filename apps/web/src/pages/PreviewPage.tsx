@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, ExternalLink, Eye, FileText, Film, Image as ImageIcon, Images, Loader2, Search, Trash2, Undo2, XCircle } from "lucide-react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
+import { IgnoredList, ignoredKey } from "../components/preview/IgnoredList";
 import { PreviewAccounts, PreviewProfileCard, previewAccountsKey } from "../components/preview/PreviewAccounts";
 import { SharedPost, type SharedPostLink } from "../components/preview/SharedPost";
 import { AuthorMenu } from "../components/tweets/AuthorMenu";
@@ -258,6 +259,31 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
     });
     if (change.removed) void client.invalidateQueries({ queryKey: previewAccountsKey });
   }, [client, setState]);
+  const [ignoredOpen, setIgnoredOpen] = useState(false);
+  // Ignores the checked posts, one request each; with remove it also deletes what was saved.
+  const ignoreSelected = useMutation({
+    mutationFn: async (next: { posts: PreviewPost[]; remove: boolean }) => {
+      let deletedFiles = 0;
+      const done: string[] = [];
+      for (const post of next.posts) {
+        const shown = resolveTweetDisplay(post).tweet;
+        const first = (post.media.length > 0 ? post.media : shown.media)[0];
+        const result = await ignorePost({ tweetId: post.id, authorId: shown.author.id, screenName: shown.author.screenName, text: shown.text, previewUrl: first?.previewUrl || first?.url }, next.remove);
+        deletedFiles += result.deletedFiles ?? 0;
+        done.push(post.id);
+      }
+      return { done, deletedFiles };
+    },
+    onSuccess: ({ done, deletedFiles }, next) => {
+      for (const id of done) markIgnored(id, { ignored: true, removed: next.remove });
+      void client.invalidateQueries({ queryKey: ignoredKey });
+      toast.success({
+        message: t(next.remove ? "preview.removedIgnoredMany" : "preview.ignoredMany", { value0: done.length }),
+        description: deletedFiles ? t("同时移除了 {{value0}} 个本地文件", { value0: deletedFiles }) : undefined,
+      });
+    },
+    onError: (failure) => toast.error({ message: t("preview.ignoreFailed"), description: localizeBackend(getErrorMessage(failure)) }),
+  });
   const selected = useMemo(() => new Set(state?.selected ?? []), [state?.selected]);
   const visible = useMemo(() => filterPosts(posts, { type, author, stored, hideReposts, from, to, sort }), [posts, type, author, stored, hideReposts, from, to, sort]);
   const authors = useMemo(() => {
@@ -466,6 +492,35 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
               <Button size="small" type="tertiary" disabled={selected.size === 0} onClick={() => setSelected(() => [])}>
                 {t("preview.clear")}
               </Button>
+              <Button
+                size="small"
+                icon={<Ban size={14} />}
+                loading={ignoreSelected.isPending && !ignoreSelected.variables?.remove}
+                disabled={selected.size === 0 || ignoreSelected.isPending}
+                onClick={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: false })}
+              >
+                {t("preview.ignoreSelected", { value0: selected.size })}
+              </Button>
+              <Popconfirm
+                danger
+                title={t("preview.removeIgnoreManyTitle", { value0: selected.size })}
+                description={t("preview.removeIgnoreHint")}
+                okText={t("preview.removeIgnore")}
+                onConfirm={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: true })}
+              >
+                <Button
+                  size="small"
+                  type="danger"
+                  icon={<Trash2 size={14} />}
+                  loading={ignoreSelected.isPending && ignoreSelected.variables?.remove}
+                  disabled={selected.size === 0 || ignoreSelected.isPending}
+                >
+                  {t("preview.removeIgnoreSelected", { value0: selected.size })}
+                </Button>
+              </Popconfirm>
+              <Button size="small" type="tertiary" icon={<Ban size={14} />} onClick={() => setIgnoredOpen(true)}>
+                {t("ignore.open")}
+              </Button>
               <Select
                 ariaLabel={t("author.content")}
                 value={mode}
@@ -537,6 +592,7 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
           onClose={() => setDetailId(null)}
         />
       )}
+      <IgnoredList open={ignoredOpen} onClose={() => setIgnoredOpen(false)} />
     </div>
   );
 }

@@ -335,3 +335,19 @@ it("shows the copy stored on the server and deletes and ignores a post", async (
   expect(await within(dialog).findByRole("button", { name: "Download again" })).toBeTruthy();
   expect(within(dialog).getByText("Ignored")).toBeTruthy();
 });
+
+it("ignores the posts checked on the grid from the toolbar", async () => {
+  const user = userEvent.setup();
+  savedReply = { id: "p1", complete: true, items: [post("2"), post("4"), post("6")] };
+  window.history.replaceState(null, "", "/preview?kind=user_media&input=alice");
+  renderPage();
+  await user.click(await screen.findByRole("checkbox", { name: /post 2/ }));
+  await user.click(screen.getByRole("checkbox", { name: /post 4/ }));
+  await user.click(screen.getByRole("button", { name: "Ignore (2)" }));
+  await waitFor(() => expect(calls.filter((call) => call.path === "/api/ignored/posts").map((call) => call.body)).toEqual([
+    expect.objectContaining({ tweetId: "2", remove: false }),
+    expect.objectContaining({ tweetId: "4", remove: false }),
+  ]));
+  expect(await screen.findByText("Ignored 2 posts: schedules will skip them")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Ignore (0)" })).toHaveProperty("disabled", true);
+});
