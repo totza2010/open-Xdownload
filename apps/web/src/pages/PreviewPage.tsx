@@ -11,7 +11,7 @@ import { formatDateTime, getErrorMessage } from "../components/common/CommonUI";
 import { Checkbox, Input, Select } from "../components/semi/controls";
 import { Tag } from "../components/semi/data";
 import { Alert, Empty, ListSkeleton, Progress } from "../components/semi/feedback";
-import { MediaModal, Popconfirm } from "../components/semi/overlays";
+import { MediaModal, Modal, Popconfirm } from "../components/semi/overlays";
 import { toast } from "../components/semi/toast";
 import { ApiError, ignorePost, unignore, type ArchiveMode, type Media } from "../lib/api";
 import { localizeBackend } from "../lib/backendText";
@@ -331,6 +331,9 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
     window.history.replaceState(null, "", "/preview");
   };
 
+  // Escape with a post open in the viewer closes the viewer, not the whole preview.
+  const closeSession = () => (detailId ? setDetailId(null) : goHome());
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     // A pasted X link (the way in on phones that cannot share to the app) opens what it points at.
@@ -350,6 +353,10 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
     openPreview(next.kind, next.input);
   };
 
+  const shownKind = start.variables?.kind ?? state?.kind ?? kind;
+  const shownInput = start.variables?.input ?? state?.input ?? "";
+  const kindLabel = t(shownKind === "likes" && !shownInput ? "preview.myLikes" : `preview.kind.${shownKind}`);
+  const sessionTitle = !shownInput ? kindLabel : shownKind === "user_media" ? `@${shownInput.replace(/^@/, "")}` : `${kindLabel} · @${shownInput.replace(/^@/, "")}`;
   const detailIndex = visible.findIndex((post) => post.id === detailId);
   const error = start.error ?? more.error ?? download.error;
   const hiddenSelected = selected.size - visible.filter((post) => selected.has(post.id)).length;
@@ -357,11 +364,6 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
   return (
     <div className="flex flex-col gap-4" lang={i18n.language}>
       <div className="preview-heading">
-        {!home && (
-          <Button type="tertiary" theme="borderless" icon={<ArrowLeft size={18} />} onClick={goHome}>
-            {t("preview.backToAccounts")}
-          </Button>
-        )}
         <h1 className="page-title">{t("preview.title")}</h1>
         {home && state && (
           <Button type="tertiary" onClick={() => setHome(false)}>
@@ -402,196 +404,205 @@ export function PreviewPage({ offlineThumbnails = false }: { offlineThumbnails?:
         />
       )}
 
-      {error && (
-        <Alert
-          type="error"
-          message={t("preview.failed")}
-          description={
-            <>
-              {getErrorMessage(error)}
-              {start.isError && needsInput(start.variables?.kind ?? kind) && (
-                <a className="ml-2 text-brand-600" href={`/gallery?user=${encodeURIComponent((start.variables?.input ?? input).replace(/^@/, ""))}`}>
-                  {t("preview.openStored")}
-                </a>
-              )}
-            </>
-          }
-        />
-      )}
+      <PreviewAccounts onOpen={openPreview} />
 
-      {start.isPending ? (
-        <ListSkeleton rows={4} />
-      ) : home ? (
-        <PreviewAccounts onOpen={openPreview} />
-      ) : start.isError ? null : !state ? (
-        <Empty description={t("preview.empty")} />
-      ) : (
-        <>
-          {state.savedAt && (
-            <div className="preview-saved" role="note">
-              <span>
-                {t("preview.savedList", { time: formatDateTime(state.savedAt) })}
-                {state.newCount ? ` · ${t("preview.newOnTop", { value0: state.newCount })}` : ""}
-                {state.rechecking ? ` · ${t("preview.rechecking")}` : ""}
-              </span>
-              {state.refreshError && <span className="text-danger">{t("preview.refreshFailed", { reason: state.refreshError })}</span>}
-              {!state.loadingAll && (
-                <Button size="small" type="tertiary" onClick={() => void recheck(state.id)}>
-                  {t("preview.recheck")}
-                </Button>
-              )}
-            </div>
+      {/* A preview opens over the account list, so closing it returns to the list as it was. */}
+      <Modal open={!home} onClose={closeSession} title={sessionTitle} width="min(98vw, 1600px)" className="preview-session-modal" bodyClassName="flex flex-col gap-4">
+        <div>
+          <Button type="tertiary" theme="borderless" icon={<ArrowLeft size={18} />} onClick={goHome}>
+            {t("preview.backToAccounts")}
+          </Button>
+        </div>
+          {error && (
+            <Alert
+              type="error"
+              message={t("preview.failed")}
+              description={
+                <>
+                  {getErrorMessage(error)}
+                  {start.isError && needsInput(start.variables?.kind ?? kind) && (
+                    <a className="ml-2 text-brand-600" href={`/gallery?user=${encodeURIComponent((start.variables?.input ?? input).replace(/^@/, ""))}`}>
+                      {t("preview.openStored")}
+                    </a>
+                  )}
+                </>
+              }
+            />
           )}
-          {state.profile && <PreviewProfileCard profile={state.profile} offline={offlineThumbnails} />}
-          <div className="preview-toolbar">
-            <div className="preview-types" role="group" aria-label={t("preview.types")}>
-              {typeFilters.map((value) => (
-                <Button key={value} size="small" theme={type === value ? "solid" : "light"} type={type === value ? "primary" : "tertiary"} aria-pressed={type === value} onClick={() => setType(value)}>
-                  {t(`preview.type.${value}`)} {posts.filter((post) => matchesType(post, value)).length}
-                </Button>
-              ))}
-            </div>
-            <Select ariaLabel={t("archive.author")} value={author} onChange={setAuthor} options={[{ value: "", label: t("preview.allAuthors") }, ...authors]} />
-            <Select
-              ariaLabel={t("preview.stored")}
-              value={stored}
-              onChange={(value) => setStored(value as PreviewStored)}
-              options={storedFilters.map((value) => ({ value, label: `${t(`preview.stored.${value}`)}${value === "all" ? "" : ` ${posts.filter((post) => (value === "gone" ? Boolean(post.goneAt) : storedState(post) === value)).length}`}` }))}
-            />
-            <Select
-              ariaLabel={t("preview.sort")}
-              value={sort}
-              onChange={(value) => setSort(value as PreviewSort)}
-              options={previewSorts.map((value) => ({ value, label: t(`preview.sort.${value}`) }))}
-            />
-            <span className="preview-dates">
-              <input type="date" aria-label={t("preview.from")} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
-              <span aria-hidden="true">–</span>
-              <input type="date" aria-label={t("preview.to")} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
-            </span>
-            <span className="preview-sizes" role="group" aria-label={t("preview.size")}>
-              {tileSizes.map((value) => (
-                <Button key={value} size="small" theme={size === value ? "solid" : "light"} type={size === value ? "primary" : "tertiary"} aria-pressed={size === value} onClick={() => { setSize(value); saveTileSize(value); }}>
-                  {t(`preview.size.${value}`)}
-                </Button>
-              ))}
-            </span>
-            <Checkbox checked={hideReposts} onChange={setHideReposts} label={t("preview.hideReposts")} />
-            <Checkbox
-              checked={hideIgnored}
-              onChange={(value) => { setHideIgnored(value); localStorage.setItem(hideIgnoredKey, value ? "1" : "0"); }}
-              label={t("preview.hideIgnored", { value0: ignoredCount })}
-            />
-          </div>
 
-          <div className="preview-actions">
-            <span className="text-sm text-fg-muted" role="status">
-              {t("preview.count", { value0: visible.length, value1: posts.length })}
-              {hiddenSelected > 0 && ` · ${t("preview.hiddenSelected", { value0: hiddenSelected })}`}
-              {!state.complete && !state.loadingAll && (
-                <Button className="ml-2" size="small" type="primary" theme="borderless" disabled={more.isPending} onClick={() => void loadAll(state.id)}>
-                  {t("preview.loadAll")}
-                </Button>
-              )}
-              {state.loadingAll && (
-                <Button className="ml-2" size="small" type="tertiary" theme="borderless" onClick={() => stopLoading.add(state.id)}>
-                  {t("preview.stopLoading")}
-                </Button>
-              )}
-            </span>
-            <span className="preview-action-buttons">
-              <Button size="small" type="tertiary" disabled={visible.length === 0} onClick={() => setSelected((current) => [...current, ...visible.map((post) => post.id)])}>
-                {t("preview.selectLoaded", { value0: visible.length })}
-              </Button>
-              <Button size="small" type="tertiary" disabled={selected.size === 0} onClick={() => setSelected(() => [])}>
-                {t("preview.clear")}
-              </Button>
-              <Button
-                size="small"
-                icon={<Ban size={14} />}
-                loading={ignoreSelected.isPending && !ignoreSelected.variables?.remove}
-                disabled={selected.size === 0 || ignoreSelected.isPending}
-                onClick={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: false })}
-              >
-                {t("preview.ignoreSelected", { value0: selected.size })}
-              </Button>
-              <Popconfirm
-                danger
-                title={t("preview.removeIgnoreManyTitle", { value0: selected.size })}
-                description={t("preview.removeIgnoreHint")}
-                okText={t("preview.removeIgnore")}
-                onConfirm={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: true })}
-              >
-                <Button
-                  size="small"
-                  type="danger"
-                  icon={<Trash2 size={14} />}
-                  loading={ignoreSelected.isPending && ignoreSelected.variables?.remove}
-                  disabled={selected.size === 0 || ignoreSelected.isPending}
-                >
-                  {t("preview.removeIgnoreSelected", { value0: selected.size })}
-                </Button>
-              </Popconfirm>
-              <Button size="small" type="tertiary" icon={<Ban size={14} />} onClick={() => setIgnoredOpen(true)}>
-                {t("ignore.open")}
-              </Button>
-              <Select
-                ariaLabel={t("author.content")}
-                value={mode}
-                onChange={(value) => setMode(value as ArchiveMode)}
-                options={[
-                  { value: "both", label: t("archive.both") },
-                  { value: "media", label: t("archive.mediaOnly") },
-                  { value: "tweets", label: t("archive.textOnly") },
-                ]}
-              />
-              <Button
-                type="primary"
-                theme="solid"
-                icon={<Download size={16} />}
-                loading={download.isPending}
-                disabled={selected.size === 0 || download.isPending}
-                onClick={() => download.mutate({ id: state.id, ids: posts.filter((post) => selected.has(post.id)).map((post) => post.id) })}
-              >
-                {t("preview.download", { value0: selected.size })}
-              </Button>
-            </span>
-          </div>
-
-          {status.data && status.data.jobs.length > 0 && <PreviewDownloads jobs={status.data.jobs} />}
-
-          {visible.length === 0 ? (
-            <Empty description={posts.length === 0 ? t("preview.noPosts") : t("preview.noMatch")} />
+          {start.isPending ? (
+            <ListSkeleton rows={4} />
+          ) : start.isError ? null : !state ? (
+            <Empty description={t("preview.empty")} />
           ) : (
-            <div className={`preview-grid preview-grid-${size}`}>
-              {visible.map((post) => (
-                <PreviewTile key={post.id} post={post} selected={selected.has(post.id)} offline={offlineThumbnails} onToggle={toggle} onOpen={setDetailId} />
-              ))}
-            </div>
+            <>
+              {state.savedAt && (
+                <div className="preview-saved" role="note">
+                  <span>
+                    {t("preview.savedList", { time: formatDateTime(state.savedAt) })}
+                    {state.newCount ? ` · ${t("preview.newOnTop", { value0: state.newCount })}` : ""}
+                    {state.rechecking ? ` · ${t("preview.rechecking")}` : ""}
+                  </span>
+                  {state.refreshError && <span className="text-danger">{t("preview.refreshFailed", { reason: state.refreshError })}</span>}
+                  {!state.loadingAll && (
+                    <Button size="small" type="tertiary" onClick={() => void recheck(state.id)}>
+                      {t("preview.recheck")}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {state.profile && <PreviewProfileCard profile={state.profile} offline={offlineThumbnails} />}
+              <div className="preview-toolbar">
+                <div className="preview-types" role="group" aria-label={t("preview.types")}>
+                  {typeFilters.map((value) => (
+                    <Button key={value} size="small" theme={type === value ? "solid" : "light"} type={type === value ? "primary" : "tertiary"} aria-pressed={type === value} onClick={() => setType(value)}>
+                      {t(`preview.type.${value}`)} {posts.filter((post) => matchesType(post, value)).length}
+                    </Button>
+                  ))}
+                </div>
+                <Select ariaLabel={t("archive.author")} value={author} onChange={setAuthor} options={[{ value: "", label: t("preview.allAuthors") }, ...authors]} />
+                <Select
+                  ariaLabel={t("preview.stored")}
+                  value={stored}
+                  onChange={(value) => setStored(value as PreviewStored)}
+                  options={storedFilters.map((value) => ({ value, label: `${t(`preview.stored.${value}`)}${value === "all" ? "" : ` ${posts.filter((post) => (value === "gone" ? Boolean(post.goneAt) : storedState(post) === value)).length}`}` }))}
+                />
+                <Select
+                  ariaLabel={t("preview.sort")}
+                  value={sort}
+                  onChange={(value) => setSort(value as PreviewSort)}
+                  options={previewSorts.map((value) => ({ value, label: t(`preview.sort.${value}`) }))}
+                />
+                <span className="preview-dates">
+                  <input type="date" aria-label={t("preview.from")} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+                  <span aria-hidden="true">–</span>
+                  <input type="date" aria-label={t("preview.to")} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+                </span>
+                <span className="preview-sizes" role="group" aria-label={t("preview.size")}>
+                  {tileSizes.map((value) => (
+                    <Button key={value} size="small" theme={size === value ? "solid" : "light"} type={size === value ? "primary" : "tertiary"} aria-pressed={size === value} onClick={() => { setSize(value); saveTileSize(value); }}>
+                      {t(`preview.size.${value}`)}
+                    </Button>
+                  ))}
+                </span>
+                <Checkbox checked={hideReposts} onChange={setHideReposts} label={t("preview.hideReposts")} />
+                <Checkbox
+                  checked={hideIgnored}
+                  onChange={(value) => { setHideIgnored(value); localStorage.setItem(hideIgnoredKey, value ? "1" : "0"); }}
+                  label={t("preview.hideIgnored", { value0: ignoredCount })}
+                />
+              </div>
+
+              <div className="preview-actions">
+                <span className="text-sm text-fg-muted" role="status">
+                  {t("preview.count", { value0: visible.length, value1: posts.length })}
+                  {hiddenSelected > 0 && ` · ${t("preview.hiddenSelected", { value0: hiddenSelected })}`}
+                  {!state.complete && !state.loadingAll && (
+                    <Button className="ml-2" size="small" type="primary" theme="borderless" disabled={more.isPending} onClick={() => void loadAll(state.id)}>
+                      {t("preview.loadAll")}
+                    </Button>
+                  )}
+                  {state.loadingAll && (
+                    <Button className="ml-2" size="small" type="tertiary" theme="borderless" onClick={() => stopLoading.add(state.id)}>
+                      {t("preview.stopLoading")}
+                    </Button>
+                  )}
+                </span>
+                <span className="preview-action-buttons">
+                  <Button size="small" type="tertiary" disabled={visible.length === 0} onClick={() => setSelected((current) => [...current, ...visible.map((post) => post.id)])}>
+                    {t("preview.selectLoaded", { value0: visible.length })}
+                  </Button>
+                  <Button size="small" type="tertiary" disabled={selected.size === 0} onClick={() => setSelected(() => [])}>
+                    {t("preview.clear")}
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<Ban size={14} />}
+                    loading={ignoreSelected.isPending && !ignoreSelected.variables?.remove}
+                    disabled={selected.size === 0 || ignoreSelected.isPending}
+                    onClick={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: false })}
+                  >
+                    {t("preview.ignoreSelected", { value0: selected.size })}
+                  </Button>
+                  <Popconfirm
+                    danger
+                    title={t("preview.removeIgnoreManyTitle", { value0: selected.size })}
+                    description={t("preview.removeIgnoreHint")}
+                    okText={t("preview.removeIgnore")}
+                    onConfirm={() => ignoreSelected.mutate({ posts: posts.filter((post) => selected.has(post.id)), remove: true })}
+                  >
+                    <Button
+                      size="small"
+                      type="danger"
+                      icon={<Trash2 size={14} />}
+                      loading={ignoreSelected.isPending && ignoreSelected.variables?.remove}
+                      disabled={selected.size === 0 || ignoreSelected.isPending}
+                    >
+                      {t("preview.removeIgnoreSelected", { value0: selected.size })}
+                    </Button>
+                  </Popconfirm>
+                  <Button size="small" type="tertiary" icon={<Ban size={14} />} onClick={() => setIgnoredOpen(true)}>
+                    {t("ignore.open")}
+                  </Button>
+                  <Select
+                    ariaLabel={t("author.content")}
+                    value={mode}
+                    onChange={(value) => setMode(value as ArchiveMode)}
+                    options={[
+                      { value: "both", label: t("archive.both") },
+                      { value: "media", label: t("archive.mediaOnly") },
+                      { value: "tweets", label: t("archive.textOnly") },
+                    ]}
+                  />
+                  <Button
+                    type="primary"
+                    theme="solid"
+                    icon={<Download size={16} />}
+                    loading={download.isPending}
+                    disabled={selected.size === 0 || download.isPending}
+                    onClick={() => download.mutate({ id: state.id, ids: posts.filter((post) => selected.has(post.id)).map((post) => post.id) })}
+                  >
+                    {t("preview.download", { value0: selected.size })}
+                  </Button>
+                </span>
+              </div>
+
+              {status.data && status.data.jobs.length > 0 && <PreviewDownloads jobs={status.data.jobs} />}
+
+              {visible.length === 0 ? (
+                <Empty description={posts.length === 0 ? t("preview.noPosts") : t("preview.noMatch")} />
+              ) : (
+                <div className={`preview-grid preview-grid-${size}`}>
+                  {visible.map((post) => (
+                    <PreviewTile key={post.id} post={post} selected={selected.has(post.id)} offline={offlineThumbnails} onToggle={toggle} onOpen={setDetailId} />
+                  ))}
+                </div>
+              )}
+
+              <div className="preview-more">
+                {state.complete ? (
+                  <span className="text-sm text-fg-muted">{t("preview.complete")}</span>
+                ) : state.loadingAll ? (
+                  <>
+                    <span className="text-sm text-fg-muted" role="status">{t("preview.loadingAll", { value0: state.posts.length })}</span>
+                    <Button type="tertiary" onClick={() => stopLoading.add(state.id)}>{t("preview.stopLoading")}</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button type="tertiary" loading={more.isPending} disabled={more.isPending} onClick={() => more.mutate(state.id)}>
+                      {t("preview.more")}
+                    </Button>
+                    <Button type="primary" theme="light" disabled={more.isPending} onClick={() => void loadAll(state.id)}>
+                      {t("preview.loadAll")}
+                    </Button>
+                  </>
+                )}
+                {state.loadAllError && !state.loadingAll && <span className="text-sm text-danger" role="alert">{state.loadAllError}</span>}
+              </div>
+            </>
           )}
 
-          <div className="preview-more">
-            {state.complete ? (
-              <span className="text-sm text-fg-muted">{t("preview.complete")}</span>
-            ) : state.loadingAll ? (
-              <>
-                <span className="text-sm text-fg-muted" role="status">{t("preview.loadingAll", { value0: state.posts.length })}</span>
-                <Button type="tertiary" onClick={() => stopLoading.add(state.id)}>{t("preview.stopLoading")}</Button>
-              </>
-            ) : (
-              <>
-                <Button type="tertiary" loading={more.isPending} disabled={more.isPending} onClick={() => more.mutate(state.id)}>
-                  {t("preview.more")}
-                </Button>
-                <Button type="primary" theme="light" disabled={more.isPending} onClick={() => void loadAll(state.id)}>
-                  {t("preview.loadAll")}
-                </Button>
-              </>
-            )}
-            {state.loadAllError && !state.loadingAll && <span className="text-sm text-danger" role="alert">{state.loadAllError}</span>}
-          </div>
-        </>
-      )}
+      </Modal>
 
       {detailIndex >= 0 && (
         <PreviewDetail

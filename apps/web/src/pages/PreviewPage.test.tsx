@@ -73,6 +73,17 @@ beforeEach(async () => {
   }));
 });
 
+/** The dialog showing text; the preview itself is a dialog too, under the ones it opens. */
+const dialogWith = (text: string) =>
+  waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((dialog) => within(dialog).queryAllByText(text).length > 0);
+    if (!found) throw new Error(`no dialog shows "${text}"`);
+    return found;
+  });
+
+/** The request that opened the preview; the account list asks for its own data first. */
+const previewRequest = () => calls.find((call) => call.path === "/api/preview")?.body;
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(archiveScheduleQueryRoot, schedules);
@@ -154,7 +165,12 @@ it("starts with pinned lists and known accounts, and opens an account with its p
   await screen.findByRole("checkbox", { name: /post 1/ });
   expect(calls.find((call) => call.path === "/api/preview")?.body).toEqual({ kind: "user_media", input: "alice" });
   expect(screen.getByText("14,598 posts · 2,629 following · 8,295 followers · 268 media")).toBeTruthy();
+  // The preview opens over the account list; closing it shows the same list without asking again.
+  expect(screen.getByRole("dialog", { name: "@alice" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Accounts" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("textbox", { name: "Search accounts" })).toHaveProperty("value", "@ali");
+  expect(calls.filter((call) => call.path === "/api/preview/accounts")).toHaveLength(1);
   await screen.findByRole("button", { name: "Preview @alice" });
   await user.click(screen.getByRole("button", { name: "Back to 3 loaded posts" }));
   expect(screen.getByRole("checkbox", { name: /post 1/ })).toBeTruthy();
@@ -189,8 +205,7 @@ it("adds and removes the author of a post from a schedule", async () => {
   renderPage();
   await user.click(await screen.findByRole("button", { name: /My bookmarks/ }));
   await user.click((await screen.findAllByRole("button", { name: "Alice" }))[0]);
-  const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByText("Archived 12 posts · 34 files");
+  const dialog = await dialogWith("Archived 12 posts · 34 files");
   expect(within(dialog).getByText("Not in any schedule yet")).toBeTruthy();
   await user.click(within(dialog).getByRole("combobox", { name: "Add to" }));
   await user.click(await screen.findByRole("option", { name: "Daily" }));
@@ -205,7 +220,7 @@ it("opens the requested preview from a link", async () => {
   window.history.replaceState(null, "", "/preview?kind=user_media&input=alice");
   renderPage();
   await screen.findByRole("checkbox", { name: /post 1/ });
-  expect(calls[0].body).toEqual({ kind: "user_media", input: "alice" });
+  expect(previewRequest()).toEqual({ kind: "user_media", input: "alice" });
 });
 
 it("adds the previewed account to a schedule from its profile", async () => {
@@ -213,14 +228,14 @@ it("adds the previewed account to a schedule from its profile", async () => {
   renderPage();
   await screen.findByRole("checkbox", { name: /post 1/ });
   await userEvent.click(screen.getByRole("button", { name: /Add to a schedule/ }));
-  expect(await screen.findByRole("dialog", { name: /@alice/ })).toBeTruthy();
+  expect(await dialogWith("Not in any schedule yet")).toBeTruthy();
 });
 
 it("opens a profile shared from the X app", async () => {
   window.history.replaceState(null, "", "/preview?shared_text=" + encodeURIComponent("Check out https://x.com/alice?s=09"));
   renderPage();
   await screen.findByRole("checkbox", { name: /post 1/ });
-  expect(calls[0].body).toEqual({ kind: "user_media", input: "alice" });
+  expect(previewRequest()).toEqual({ kind: "user_media", input: "alice" });
   expect(window.location.search).toBe("?kind=user_media&input=alice");
 });
 
@@ -338,7 +353,7 @@ it("shows the copy stored on the server and deletes and ignores a post", async (
   expect(screen.getByRole("checkbox", { name: /post 4/ }).querySelector("img")?.getAttribute("src")).toContain("pbs.twimg.com");
 
   await user.click(screen.getByRole("button", { name: /View.*post 2/ }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await dialogWith("Showing the copy saved on the server");
   expect(dialog.querySelector("img")?.getAttribute("src")).toBe("/api/library/downloads/55/file");
   expect(within(dialog).getByText("Showing the copy saved on the server")).toBeTruthy();
 

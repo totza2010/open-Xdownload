@@ -710,3 +710,9 @@
   color: var(--semi-color-text-2);
   font-size: 12px;
 }
+
+/* A preview opens over the account list and takes most of the screen. */
+.preview-session-modal.semi-modal {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}

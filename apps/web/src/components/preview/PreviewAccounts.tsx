@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bookmark, CalendarClock, CalendarDays, Clock, Globe, Heart, MapPin, Pin, Search } from "lucide-react";
 import Button from "@douyinfe/semi-ui/lib/es/button";
@@ -30,6 +30,10 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<Order>("recent");
   const [schedule, setSchedule] = useState<ScheduleFilter>("all");
+  // One open handler for every card, so a card only redraws when its account changes.
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
+  const open = useCallback((kind: PreviewKind, input: string) => openRef.current(kind, input), []);
   const accounts = useQuery({ queryKey: previewAccountsKey, queryFn: ({ signal }) => getPreviewAccounts(signal), staleTime: 0 });
 
   const all = useMemo(() => accounts.data ?? [], [accounts.data]);
@@ -91,25 +95,107 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
       ) : shown.length === 0 ? (
         <Empty description={all.length === 0 ? t("preview.noAccounts") : t("preview.noAccountMatch")} />
       ) : (
-        <div className="preview-account-grid">
-          {shown.map((item) => (
-            <div className="preview-account" key={item.screenName}>
-              <button type="button" className="preview-account-open" aria-label={t("preview.openAccount", { name: item.screenName })} onClick={() => onOpen("user_media", item.screenName)}>
-                <TweetAvatar name={item.name} screenName={item.screenName} avatarUrl={item.avatarUrl || undefined} />
-                <span className="min-w-0">
-                  <strong>{item.name || item.screenName}</strong>
-                  <span>@{item.screenName}</span>
-                  <span>{item.mediaCount > 0 ? t("{{value0}} 个媒体 · {{value1}}", { value0: item.mediaCount, value1: formatBytes(item.totalBytes) }) : t("preview.nothingStored")}</span>
-                </span>
-              </button>
-              <AuthorMenu screenName={item.screenName} userId={item.userId || undefined} name={item.name} className="preview-account-menu" ariaLabel={`${t("author.schedule")} @${item.screenName}`} hideIcon>
-                <Clock size={18} className={item.scheduled ? "text-brand-600" : "text-fg-muted"} aria-hidden="true" />
-              </AuthorMenu>
-            </div>
-          ))}
-        </div>
+        <VirtualGrid items={shown} itemKey={(item) => item.screenName} label={t("preview.accounts")} renderItem={(item) => <AccountCard item={item} onOpen={open} />} />
       )}
     </section>
+  );
+}
+
+const AccountCard = React.memo(function AccountCard({ item, onOpen }: { item: PreviewAccount; onOpen: (kind: PreviewKind, input: string) => void }) {
+  return (
+    <div className="preview-account">
+      <button type="button" className="preview-account-open" aria-label={t("preview.openAccount", { name: item.screenName })} onClick={() => onOpen("user_media", item.screenName)}>
+        <TweetAvatar name={item.name} screenName={item.screenName} avatarUrl={item.avatarUrl || undefined} />
+        <span className="min-w-0">
+          <strong>{item.name || item.screenName}</strong>
+          <span>@{item.screenName}</span>
+          <span>{item.mediaCount > 0 ? t("{{value0}} 个媒体 · {{value1}}", { value0: item.mediaCount, value1: formatBytes(item.totalBytes) }) : t("preview.nothingStored")}</span>
+        </span>
+      </button>
+      <AuthorMenu screenName={item.screenName} userId={item.userId || undefined} name={item.name} className="preview-account-menu" ariaLabel={`${t("author.schedule")} @${item.screenName}`} hideIcon>
+        <Clock size={18} className={item.scheduled ? "text-brand-600" : "text-fg-muted"} aria-hidden="true" />
+      </AuthorMenu>
+    </div>
+  );
+});
+
+const cardMinWidth = 280;
+const gridGap = 12;
+const overscanRows = 4;
+const firstScreenful = 60;
+
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const overflow = getComputedStyle(node).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return node;
+  }
+  return null;
+}
+
+/**
+ * A card grid that only puts the rows near the screen in the page, so thousands of
+ * accounts scroll and filter without drawing every card. Rows are as tall as the
+ * first one drawn. Without a layout to measure (as in tests) every card is drawn.
+ */
+function VirtualGrid<T>({ items, itemKey, renderItem, label }: { items: T[]; itemKey: (item: T) => string; renderItem: (item: T) => React.ReactNode; label: string }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ columns: 1, rowHeight: 0, first: 0, last: -1 });
+
+  useLayoutEffect(() => {
+    const element = outer.current;
+    if (!element) return;
+    const scroller = scrollParent(element);
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const width = element.clientWidth;
+      const viewport = scroller ? scroller.clientHeight : window.innerHeight;
+      if (width === 0 || viewport === 0) {
+        setView((current) => (current.last === Infinity ? current : { columns: 1, rowHeight: 0, first: 0, last: Infinity }));
+        return;
+      }
+      const columns = Math.max(1, Math.floor((width + gridGap) / (cardMinWidth + gridGap)));
+      const card = element.querySelector<HTMLElement>(".preview-account");
+      const rowHeight = (card?.offsetHeight || 78) + gridGap;
+      const top = element.getBoundingClientRect().top - (scroller ? scroller.getBoundingClientRect().top : 0);
+      const first = Math.max(0, Math.floor(-top / rowHeight) - overscanRows);
+      const last = Math.floor((viewport - top) / rowHeight) + overscanRows;
+      setView((current) =>
+        current.columns === columns && current.rowHeight === rowHeight && current.first === first && current.last === last ? current : { columns, rowHeight, first, last },
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const target: HTMLElement | Window = scroller ?? window;
+    target.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    resize?.observe(element);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      target.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      resize?.disconnect();
+    };
+  }, [items.length]);
+
+  // Until the first measure, draw one screenful in the normal flow to measure a row from.
+  const virtual = view.last !== Infinity && view.rowHeight > 0;
+  const rows = Math.ceil(items.length / view.columns);
+  const firstRow = virtual ? Math.min(view.first, rows) : 0;
+  const slice = view.last === Infinity ? items : virtual ? items.slice(firstRow * view.columns, (Math.min(view.last, rows - 1) + 1) * view.columns) : items.slice(0, firstScreenful);
+  return (
+    <div ref={outer} role="list" aria-label={label} style={virtual ? { position: "relative", height: Math.max(0, rows * view.rowHeight - gridGap) } : undefined}>
+      <div className="preview-account-grid" style={virtual ? { position: "absolute", insetInline: 0, top: firstRow * view.rowHeight } : undefined}>
+        {slice.map((item) => (
+          <div role="listitem" key={itemKey(item)} className="min-w-0">
+            {renderItem(item)}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
