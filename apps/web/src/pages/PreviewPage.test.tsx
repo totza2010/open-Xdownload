@@ -146,19 +146,11 @@ it("starts with pinned lists and known accounts, and opens an account with its p
   await screen.findByRole("button", { name: "Preview @bob" });
   expect(screen.getByRole("button", { name: /My likes/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: /My bookmarks/ })).toBeTruthy();
-  // Choose from the Schedule select, then wait for the account list to follow it.
-  const chooseSchedule = async (name: string, shown: string[], hidden: string[]) => {
-    await user.click(screen.getByRole("combobox", { name: "Schedule" }));
-    const option = (await screen.findAllByRole("option", { name })).at(-1)!;
-    await user.click(option);
-    await waitFor(() => {
-      for (const account of shown) expect(screen.getByRole("button", { name: `Preview @${account}` })).toBeTruthy();
-      for (const account of hidden) expect(screen.queryByRole("button", { name: `Preview @${account}` })).toBeNull();
-    });
-  };
-  await chooseSchedule("Scheduled only", ["bob"], ["alice"]);
-  await chooseSchedule("Not scheduled", ["alice"], ["bob"]);
-  await chooseSchedule("All accounts", ["alice", "bob"], []);
+  // One choice from the Schedule select; every choice is covered in PreviewAccounts.test.
+  await user.click(screen.getByRole("combobox", { name: "Schedule" }));
+  await user.click(await screen.findByRole("option", { name: "Not scheduled" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Preview @bob" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Preview @alice" })).toBeTruthy();
   await user.type(screen.getByRole("textbox", { name: "Search accounts" }), "@ali");
   expect(screen.queryByRole("button", { name: "Preview @bob" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Preview @alice" }));

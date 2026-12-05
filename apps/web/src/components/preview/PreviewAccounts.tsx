@@ -13,7 +13,11 @@ import { TweetAvatar } from "../tweets/TweetCard";
 
 export const previewAccountsKey = ["preview-accounts"] as const;
 type Order = "recent" | "name" | "media";
-type ScheduleFilter = "all" | "scheduled" | "unscheduled";
+export type ScheduleFilter = "all" | "scheduled" | "unscheduled";
+
+/** Whether an account passes the Schedule filter. */
+export const matchesSchedule = (account: Pick<PreviewAccount, "scheduled">, filter: ScheduleFilter) =>
+  filter === "all" || account.scheduled === (filter === "scheduled");
 
 function compare(order: Order) {
   return (a: PreviewAccount, b: PreviewAccount) =>
@@ -41,7 +45,7 @@ export function PreviewAccounts({ onOpen }: { onOpen: (kind: PreviewKind, input:
   const shown = useMemo(
     () =>
       all
-        .filter((item) => (schedule === "all" || item.scheduled === (schedule === "scheduled")) && (!keyword || item.screenName.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword)))
+        .filter((item) => matchesSchedule(item, schedule) && (!keyword || item.screenName.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword)))
         .sort(compare(order)),
     [all, keyword, order, schedule],
   );
