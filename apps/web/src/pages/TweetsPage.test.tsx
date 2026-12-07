@@ -120,7 +120,9 @@ it("filters a chosen date range using API-compatible calendar dates and clears i
   window.history.replaceState(null, "", "/tweets?from=2026-11-01&to=2026-11-30&page=2");
   const user = userEvent.setup(); renderArchive();
   await screen.findByText("Quoted text available offline");
-  await user.click(screen.getByRole("button", { name: "发布时间" }));
+  // The date picker loads lazily behind a placeholder button of the same name; click the real one.
+  await waitFor(() => expect(document.getElementById("archive-date")).toBeTruthy());
+  await user.click(document.getElementById("archive-date")!);
   await user.click(await screen.findByRole("gridcell", { name: "2026-11-02" }));
   await user.click(screen.getByRole("gridcell", { name: "2026-11-10" }));
   await waitFor(() => expect(new URLSearchParams(window.location.search).get("from")).toBe("2026-11-02"));
