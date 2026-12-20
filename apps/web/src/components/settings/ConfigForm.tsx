@@ -13,6 +13,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   configQueryRoot,
+  maintenanceStatsQueryRoot,
   updateConfig,
   type AppConfig,
 } from "../../lib/api";
@@ -103,6 +104,7 @@ export function ConfigForm({
         setDraft(current => ({ ...normalized, ...configDiff(submitted.draft, current) }));
       }
       void queryClient.invalidateQueries({ queryKey: configQueryRoot });
+      void queryClient.invalidateQueries({ queryKey: maintenanceStatsQueryRoot });
       onRefresh?.();
       toast.success({ message: t("配置已保存") });
     },
@@ -217,7 +219,7 @@ export function ConfigForm({
 
       <ApiTokensSettings />
 
-      <MaintenanceSettings />
+      <MaintenanceSettings draft={draft} onChange={updateDraft} />
     </div>
   );
 }
@@ -235,6 +237,8 @@ export function normalizeConfig(config: AppConfig): AppConfig {
     incrementalArchive: rest.incrementalArchive ?? false,
     writeMetadataSidecar: rest.writeMetadataSidecar ?? false,
     offlineThumbnails: rest.offlineThumbnails ?? false,
+    unionPath: rest.unionPath ?? "",
+    localPath: rest.localPath ?? "",
     archiveFilter: rest.archiveFilter ?? null,
     storageType: rest.storageType ?? "local",
   };

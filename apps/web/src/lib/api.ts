@@ -56,6 +56,8 @@ export interface AppConfig {
   archiveFilter?: ArchiveFilter | null;
   writeMetadataSidecar?: boolean;
   offlineThumbnails?: boolean;
+  unionPath?: string;
+  localPath?: string;
 }
 
 export interface Job {
@@ -285,9 +287,28 @@ export interface WebhookPayload {
   enabled: boolean;
 }
 
-export interface KindStat {
+export interface FileTotals {
   count: number;
   bytes: number;
+}
+
+export interface LocationSplit {
+  local: FileTotals;
+  remote: FileTotals;
+  missing: FileTotals;
+  pending: FileTotals;
+  outside: FileTotals;
+}
+
+export interface StorageLocations extends LocationSplit {
+  unionPath: string;
+  localPath: string;
+  localAvailable: boolean;
+  checking: boolean;
+}
+
+export interface KindStat extends FileTotals {
+  locations?: LocationSplit;
 }
 
 export interface StorageStats {
@@ -303,6 +324,8 @@ export interface StorageStats {
   duplicateGroups: number;
   duplicateBytes: number;
   databaseBytes: number;
+  diskPath?: string;
+  locations?: StorageLocations;
 }
 
 export interface BrokenDownloadItem {
@@ -600,6 +623,7 @@ export interface LibraryUserSummary {
   mediaCount: number;
   totalBytes: number;
   latestAt: string;
+  locations?: LocationSplit;
 }
 
 export interface LibraryUsersPage {

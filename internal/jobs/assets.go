@@ -284,7 +284,7 @@ func (m *Manager) downloadAssetMediaWithTweet(ctx, saveCtx context.Context, job 
 		// 避免先写 /tmp 再跨卷复制并二次 fsync。
 		if _, destTarget, ruleErr := document.Rule(kind); ruleErr == nil && destTarget.Type != "s3" && filepath.IsAbs(destTarget.Root) {
 			if config.ValidateDownloadRoot(destTarget.Root) == nil {
-				tmpBase := filepath.Join(destTarget.Root, ".xdl-tmp")
+				tmpBase := filepath.Join(destTarget.Root, filestore.TempDirName)
 				if mkErr := os.MkdirAll(tmpBase, 0o700); mkErr == nil {
 					if dir, dirErr := os.MkdirTemp(tmpBase, "asset-"); dirErr == nil {
 						tempDir = dir

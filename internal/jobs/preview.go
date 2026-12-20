@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -115,12 +116,26 @@ func fetchPosterImage(ctx context.Context, client *http.Client, rawURL string, d
 	if parseErr != nil || !strings.HasPrefix(strings.ToLower(mediaType), "image/") {
 		return fmt.Errorf("内容类型无效: %s", contentType)
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(destPath), ".preview-*.jpg")
+	var image bytes.Buffer
+	if _, err = httpx.CopyLimited(&image, response.Body, maxBytes); err != nil {
+		return err
+	}
+	isDir := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && info.IsDir()
+	}
+	return filestore.PublishVia(filepath.Dir(destPath), isDir, func(tempDir string) error {
+		return publishPoster(image.Bytes(), tempDir, destPath)
+	})
+}
+
+func publishPoster(image []byte, tempDir, destPath string) error {
+	temporary, err := os.CreateTemp(tempDir, ".preview-*.jpg")
 	if err != nil {
 		return err
 	}
 	temporaryPath := temporary.Name()
-	if _, err = httpx.CopyLimited(temporary, response.Body, maxBytes); err != nil {
+	if _, err = temporary.Write(image); err != nil {
 		_ = temporary.Close()
 		_ = os.Remove(temporaryPath)
 		return err

@@ -328,4 +328,6 @@ type LibraryUserSummary struct {
 	MediaCount  int       `json:"mediaCount"`
 	TotalBytes  int64     `json:"totalBytes"`
 	LatestAt    time.Time `json:"latestAt"`
+	// Locations is only filled in by the storage statistics.
+	Locations *LocationSplit `json:"locations,omitempty"`
 }

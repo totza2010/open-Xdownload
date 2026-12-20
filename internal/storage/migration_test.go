@@ -872,6 +872,10 @@ func init() {
 	// v16 adds ignored_items: posts and media the user deleted and does not want downloaded again.
 	schemaColumnsForVersion[16] = strings.Replace(schemaColumnsForVersion[15],
 		";job_checkpoint_tasks(", ";ignored_items(author_id,created_at,item_key,kind,media_url,preview_url,screen_name,text,tweet_id);job_checkpoint_tasks(", 1)
+
+	// v17 adds the union and local folder used to split the storage statistics.
+	v17 := strings.Replace(schemaColumnsForVersion[16], "incremental_archive,max_concurrency", "incremental_archive,local_path,max_concurrency", 1)
+	schemaColumnsForVersion[17] = strings.Replace(v17, "storage_type,updated_at,write_metadata_sidecar", "storage_type,union_path,updated_at,write_metadata_sidecar", 1)
 }
 
 func TestSchemaVersionMatchesTableColumns(t *testing.T) {

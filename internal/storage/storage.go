@@ -91,6 +91,9 @@ type Store struct {
 	// 会在没有读者的情况下产生大量无意义的 GC 压力。
 	libraryStale atomic.Bool
 
+	// remoteFiles remembers which files missing from the local disk the union shows.
+	remoteFiles remoteFileIndex
+
 	// storageVerCache 缓存按版本号只追加不变的 storage_versions 文档，避免每张媒体/
 	// 预览请求重复查库和 JSON 反序列化。
 	storageVerMu    sync.RWMutex
@@ -293,7 +296,9 @@ const sqliteOpenOptions = "?_txlock=immediate&_texttotime=1&_pragma=busy_timeout
 // v14: job_checkpoint_tasks separates per-job task snapshot from per-user progress.
 // v15: FTS5 tweets_fts, tweet metrics/star/conversation/alt_texts, downloads.starred,
 // archive filter rules, cron schedules, personal API tokens, webhooks, tags/collections, avatar cache.
-const schemaVersion = 16
+// v16: ignored_items.
+// v17: app_config.union_path / local_path (local and remote split of the statistics).
+const schemaVersion = 17
 
 // ErrSchemaTooNew 表示库由更新版本写入，当前二进制不认识。
 var ErrSchemaTooNew = errors.New("数据库结构版本高于当前程序")
@@ -866,6 +871,8 @@ func (s *Store) addMissingColumns() error {
 		{"app_config", "archive_filter_json", `ALTER TABLE app_config ADD COLUMN archive_filter_json TEXT NOT NULL DEFAULT ''`},
 		{"app_config", "write_metadata_sidecar", `ALTER TABLE app_config ADD COLUMN write_metadata_sidecar BOOLEAN NOT NULL DEFAULT 0`},
 		{"app_config", "offline_thumbnails", `ALTER TABLE app_config ADD COLUMN offline_thumbnails BOOLEAN NOT NULL DEFAULT 0`},
+		{"app_config", "union_path", `ALTER TABLE app_config ADD COLUMN union_path TEXT NOT NULL DEFAULT ''`},
+		{"app_config", "local_path", `ALTER TABLE app_config ADD COLUMN local_path TEXT NOT NULL DEFAULT ''`},
 		{"jobs", "filter_json", `ALTER TABLE jobs ADD COLUMN filter_json TEXT NOT NULL DEFAULT ''`},
 		{"archive_schedules", "cron_expr", `ALTER TABLE archive_schedules ADD COLUMN cron_expr TEXT NOT NULL DEFAULT ''`},
 		{"archive_schedules", "timezone", `ALTER TABLE archive_schedules ADD COLUMN timezone TEXT NOT NULL DEFAULT ''`},
@@ -1608,7 +1615,8 @@ SELECT download_dir, max_concurrency, proxy_url, auth_token, csrf_token,
 	additional_cookies, auto_retry_failed, auto_follow_protected,
 	include_nested_tweet_media, incremental_archive,
 	file_naming_mode, max_filename_length, storage_type,
-	archive_filter_json, write_metadata_sidecar, offline_thumbnails
+	archive_filter_json, write_metadata_sidecar, offline_thumbnails,
+	union_path, local_path
 FROM app_config WHERE id = 1`
 
 // GetStoredConfig 返回数据库中的配置，不套用环境变量。供占位符合并与 UpdateConfig 写库使用。
@@ -1736,6 +1744,11 @@ func (s *Store) updateConfig(ctx context.Context, cfg config.AppConfig, fields m
 	if err := validateTrustedDownloadRoot(cfg.DownloadDir); err != nil {
 		return config.AppConfig{}, ErrValidation(err.Error())
 	}
+	if cfg.UnionPath != current.UnionPath || cfg.LocalPath != current.LocalPath {
+		if err := validateLocationPaths(cfg.UnionPath, cfg.LocalPath); err != nil {
+			return config.AppConfig{}, err
+		}
+	}
 	// Keep the trusted roots with the config change; existing files stay at
 	// their original absolute paths, including downloads still in flight.
 	// 旧根与新根都必须通过安全校验：历史遗留的 `/`/家目录会被跳过而不是登记成可信根，
@@ -1768,13 +1781,15 @@ ON CONFLICT(path) DO UPDATE SET last_seen_at = excluded.last_seen_at`, clean, ti
 		additional_cookies, auto_retry_failed, auto_follow_protected,
 		include_nested_tweet_media, incremental_archive,
 		file_naming_mode, max_filename_length, storage_type,
-		archive_filter_json, write_metadata_sidecar, offline_thumbnails, updated_at
+		archive_filter_json, write_metadata_sidecar, offline_thumbnails,
+		union_path, local_path, updated_at
 	) VALUES (
 		1, :download_dir, :max_concurrency, :proxy_url, :auth_token, :csrf_token,
 		:additional_cookies, :auto_retry_failed, :auto_follow_protected,
 		:include_nested_tweet_media, :incremental_archive,
 		:file_naming_mode, :max_filename_length, :storage_type,
-		:archive_filter_json, :write_metadata_sidecar, :offline_thumbnails, :updated_at
+		:archive_filter_json, :write_metadata_sidecar, :offline_thumbnails,
+		:union_path, :local_path, :updated_at
 	) ON CONFLICT(id) DO UPDATE SET
 		download_dir = excluded.download_dir,
 		max_concurrency = excluded.max_concurrency,
@@ -1792,6 +1807,8 @@ ON CONFLICT(path) DO UPDATE SET last_seen_at = excluded.last_seen_at`, clean, ti
 		archive_filter_json = excluded.archive_filter_json,
 		write_metadata_sidecar = excluded.write_metadata_sidecar,
 		offline_thumbnails = excluded.offline_thumbnails,
+		union_path = excluded.union_path,
+		local_path = excluded.local_path,
 		updated_at = excluded.updated_at`, map[string]any{
 		"download_dir":               cfg.DownloadDir,
 		"max_concurrency":            cfg.MaxConcurrency,
@@ -1809,6 +1826,8 @@ ON CONFLICT(path) DO UPDATE SET last_seen_at = excluded.last_seen_at`, clean, ti
 		"archive_filter_json":        cfg.ArchiveFilterJSON,
 		"write_metadata_sidecar":     cfg.WriteMetadataSidecar,
 		"offline_thumbnails":         cfg.OfflineThumbnails,
+		"union_path":                 cfg.UnionPath,
+		"local_path":                 cfg.LocalPath,
 		"updated_at":                 time.Now().UTC(),
 	})
 	if err != nil {

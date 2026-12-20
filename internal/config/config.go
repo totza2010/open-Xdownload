@@ -235,6 +235,11 @@ type AppConfig struct {
 	ArchiveFilter        *ArchiveFilter `json:"archiveFilter,omitempty" db:"-"`
 	WriteMetadataSidecar bool           `json:"writeMetadataSidecar" db:"write_metadata_sidecar"`
 	OfflineThumbnails    bool           `json:"offlineThumbnails" db:"offline_thumbnails"`
+	// UnionPath is the merged folder (mergerfs) that stored file paths start with, and
+	// LocalPath the same folder on the local disk alone. With both set, storage
+	// statistics tell files still on the local disk from files moved to the remote.
+	UnionPath string `json:"unionPath" db:"union_path"`
+	LocalPath string `json:"localPath" db:"local_path"`
 	// EnvOverridden 只用于 API 展示：列出被环境变量接管、保存时会被忽略的字段
 	// （JSON 字段名，camelCase）。由 Redacted() 填充，不落库。
 	EnvOverridden []string `json:"envOverridden,omitempty" db:"-"`
@@ -262,6 +267,8 @@ func (cfg AppConfig) Normalized() AppConfig {
 	if cfg.DownloadDir == "" {
 		cfg.DownloadDir = defaultDownloadDir()
 	}
+	cfg.UnionPath = cleanOptionalPath(cfg.UnionPath)
+	cfg.LocalPath = cleanOptionalPath(cfg.LocalPath)
 	cfg.MaxConcurrency = 1
 	switch cfg.FileNamingMode {
 	case FileNamingTweetText, FileNamingUserTweet:
@@ -298,6 +305,13 @@ func (cfg AppConfig) Normalized() AppConfig {
 		}
 	}
 	return cfg
+}
+
+func cleanOptionalPath(path string) string {
+	if path = strings.TrimSpace(path); path == "" {
+		return ""
+	}
+	return filepath.Clean(path)
 }
 
 func (cfg AppConfig) Redacted() AppConfig {

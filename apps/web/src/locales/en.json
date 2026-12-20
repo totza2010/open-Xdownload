@@ -1261,5 +1261,15 @@
   "ignore.post": "Post",
   "ignore.media": "File",
   "ignore.restored": "Taken off the ignore list",
-  "ignore.restoreFailed": "Could not take it off the list"
+  "ignore.restoreFailed": "Could not take it off the list",
+  "本地": "Local",
+  "远端": "Remote",
+  "检查中": "Checking",
+  "未找到": "Not found",
+  "合并目录 (union)": "Union path",
+  "本地磁盘目录 (local)": "Local path",
+  "使用 mergerfs 时填写：合并目录须与已保存文件的路径开头一致，本地磁盘目录是同一目录在本地磁盘上的位置。两项都填写后会分别统计本地与远端的文件；留空则不区分。": "For mergerfs setups. The union path must be the start of the saved file paths; the local path is the same folder on the local disk. With both set, files are counted separately for local and remote. Leave both empty to turn this off.",
+  "本地磁盘目录无法读取，暂不区分本地与远端：{{value0}}": "The local path cannot be read, so local and remote are not shown separately: {{value0}}",
+  "有 {{value0}} 个文件在本地和远端都未找到。文件可能已丢失，也可能是远端未挂载；确认前请勿清理断链记录。": "{{value0}} files were found neither on local nor on remote. They may be gone, or the remote may not be mounted. Do not clean up broken records until you know which.",
+  "正在检查远端文件，数字会自动更新。": "Checking files on the remote; the numbers update by themselves."
 }

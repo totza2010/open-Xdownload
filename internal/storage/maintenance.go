@@ -28,11 +28,16 @@ type StorageStats struct {
 	DuplicateGroups int                  `json:"duplicateGroups"`
 	DuplicateBytes  int64                `json:"duplicateBytes"`
 	DatabaseBytes   int64                `json:"databaseBytes"`
+	// DiskPath is the folder the disk figures describe.
+	DiskPath string `json:"diskPath"`
+	// Locations is nil unless the union and local paths are configured.
+	Locations *StorageLocations `json:"locations,omitempty"`
 }
 
 type KindStat struct {
-	Count int   `json:"count"`
-	Bytes int64 `json:"bytes"`
+	Count     int            `json:"count"`
+	Bytes     int64          `json:"bytes"`
+	Locations *LocationSplit `json:"locations,omitempty"`
 }
 
 // MaintenanceScanResult 汇报库维护扫描结果：断链记录、磁盘孤儿文件与内容重复组。
@@ -89,8 +94,17 @@ func (s *Store) GetStorageStats(ctx context.Context) (StorageStats, error) {
 		},
 		TopUsers: []LibraryUserSummary{},
 	}
-	if cfg.DownloadDir != "" {
-		if total, free, ok := diskUsageForPath(cfg.DownloadDir); ok {
+	locator := newFileLocator(cfg.UnionPath, cfg.LocalPath)
+	if locator != nil {
+		stats.Locations = &StorageLocations{UnionPath: cfg.UnionPath, LocalPath: cfg.LocalPath, LocalAvailable: locator.available}
+	}
+	// The union reports the remote's size too, so the disk figures come from the local disk.
+	stats.DiskPath = cfg.DownloadDir
+	if locator != nil {
+		stats.DiskPath = cfg.LocalPath
+	}
+	if stats.DiskPath != "" && (locator == nil || locator.available) {
+		if total, free, ok := diskUsageForPath(stats.DiskPath); ok {
 			stats.DiskTotalBytes = total
 			stats.DiskFreeBytes = free
 			stats.DiskAvailable = true
@@ -101,12 +115,14 @@ func (s *Store) GetStorageStats(ctx context.Context) (StorageStats, error) {
 	}
 	_ = s.db.GetContext(ctx, &stats.TotalTweets, `SELECT COUNT(*) FROM tweets`)
 	snap, snapErr := s.librarySnapshot(ctx)
+	files := []storedFile{}
 	if snapErr == nil && !snap.entriesTruncated {
 		stats.TotalDownloads = len(snap.entries)
 		for _, entry := range snap.entries {
 			if entry.FilePath == "" {
 				continue
 			}
+			files = append(files, storedFile{path: entry.FilePath, bytes: entry.Bytes, user: entry.UserScreenName})
 			stats.TotalBytes += entry.Bytes
 			kind := classifyLibraryKind(entry.FilePath)
 			ks := stats.ByKind[kind]
@@ -126,14 +142,23 @@ func (s *Store) GetStorageStats(ctx context.Context) (StorageStats, error) {
 		type dlMeta struct {
 			FilePath string `db:"file_path"`
 			Bytes    int64  `db:"bytes"`
+			User     string `db:"user_screen_name"`
 		}
 		rows := []dlMeta{}
 		if err := s.db.SelectContext(ctx, &rows, `
-SELECT file_path, MAX(bytes) AS bytes FROM downloads WHERE file_path <> '' GROUP BY file_path`); err != nil {
+SELECT d.file_path, MAX(d.bytes) AS bytes, COALESCE(MAX(t.screen_name), '') AS user_screen_name
+FROM downloads d LEFT JOIN tweets t ON t.id = d.tweet_id
+WHERE d.file_path <> '' GROUP BY d.file_path`); err != nil {
 			return stats, err
 		}
 		stats.TotalDownloads = len(rows)
 		for _, r := range rows {
+			if r.User == "" && snap != nil {
+				if prefix, ok := snap.matchUser(r.FilePath); ok {
+					r.User = prefix.screen
+				}
+			}
+			files = append(files, storedFile{path: r.FilePath, bytes: r.Bytes, user: r.User})
 			stats.TotalBytes += r.Bytes
 			kind := classifyLibraryKind(r.FilePath)
 			ks := stats.ByKind[kind]
@@ -171,6 +196,9 @@ HAVING COUNT(DISTINCT file_path) > 1`); err == nil {
 			users = users[:15]
 		}
 		stats.TopUsers = users
+	}
+	if locator != nil && locator.available {
+		s.splitLocations(ctx, locator, files, &stats)
 	}
 	return stats, nil
 }

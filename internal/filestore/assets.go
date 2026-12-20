@@ -407,13 +407,29 @@ func putAsset(ctx context.Context, target config.StorageTarget, key, source, con
 		}
 	}
 
-	// 同一资产的所有冲突候选名位于相同父目录：先一次性写入并 fsync 临时文件，
+	// 临时文件先写在 .xdl-tmp：媒体目录里只出现完整文件。目录位于另一文件系统（EXDEV）时
+	// 才退回到目标目录内写临时文件。
+	if err = root.MkdirAll(TempDirName, 0o700); err == nil {
+		candidate, putErr := putRootCopy(ctx, root, file, TempDirName, key, safeID)
+		if !errors.Is(putErr, syscall.EXDEV) {
+			return candidate, putErr
+		}
+	}
+	return putRootCopy(ctx, root, file, parentDir, key, safeID)
+}
+
+// putRootCopy 把 file 复制到 root 内 tempDir 下的临时文件，再以不覆盖的方式发布为 key。
+func putRootCopy(ctx context.Context, root *os.Root, file *os.File, tempDir, key, safeID string) (string, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	// 同一资产的所有冲突候选名共用一个临时文件：先一次性写入并 fsync 临时文件，
 	// 随后循环以不覆盖方式发布到唯一目标名，避免每次命名冲突都重复复制与 fsync 大文件。
 	var nonceBytes [8]byte
 	if _, randErr := rand.Read(nonceBytes[:]); randErr != nil {
 		return "", randErr
 	}
-	temp := filepath.FromSlash(path.Join(parentDir, ".asset-"+safeID+"-"+hex.EncodeToString(nonceBytes[:])+".part"))
+	temp := filepath.FromSlash(path.Join(tempDir, ".asset-"+safeID+"-"+hex.EncodeToString(nonceBytes[:])+".part"))
 	out, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err

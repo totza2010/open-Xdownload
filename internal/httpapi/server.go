@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -22,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/chenbin3625/open-Xdownload/internal/config"
+	"github.com/chenbin3625/open-Xdownload/internal/filestore"
 	"github.com/chenbin3625/open-Xdownload/internal/httpx"
 	"github.com/chenbin3625/open-Xdownload/internal/jobs"
 	"github.com/chenbin3625/open-Xdownload/internal/notify"
@@ -1723,23 +1725,30 @@ func fetchRemotePoster(ctx context.Context, client *http.Client, limiter countin
 	if contentTypeErr != nil || !strings.EqualFold(strings.SplitN(contentType, "/", 2)[0], "image") {
 		return &posterStatusError{status: http.StatusUnsupportedMediaType, message: "视频预览图格式无效"}
 	}
-	temporaryPath := filepath.Join(filepath.Dir(relative), ".preview-"+rand.Text()+".jpg")
-	temporary, err := archive.OpenFile(temporaryPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
+	var image bytes.Buffer
+	if _, err := httpx.CopyLimited(&image, response.Body, maxBytes); err != nil {
 		return err
 	}
-	defer archive.Remove(temporaryPath)
-	if _, err := httpx.CopyLimited(temporary, response.Body, maxBytes); err != nil {
-		_ = temporary.Close()
-		return err
+	isDir := func(path string) bool {
+		info, err := archive.Stat(path)
+		return err == nil && info.IsDir()
 	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	if err := archive.Rename(temporaryPath, relative); err != nil {
-		return err
-	}
-	return nil
+	return filestore.PublishVia(filepath.Dir(relative), isDir, func(tempDir string) error {
+		temporaryPath := filepath.Join(tempDir, ".preview-"+rand.Text()+".jpg")
+		temporary, err := archive.OpenFile(temporaryPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		defer archive.Remove(temporaryPath)
+		if _, err := temporary.Write(image.Bytes()); err != nil {
+			_ = temporary.Close()
+			return err
+		}
+		if err := temporary.Close(); err != nil {
+			return err
+		}
+		return archive.Rename(temporaryPath, relative)
+	})
 }
 
 func isAllowedPreviewHost(host string) bool {

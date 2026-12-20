@@ -21,14 +21,23 @@ import {
   maintenanceStatsQueryRoot,
   scanMaintenance,
   tagsQueryRoot,
+  type AppConfig,
   type MaintenanceScanResult,
 } from "../../lib/api";
 import { t, useTranslation } from "../../lib/i18n";
+import { Field, Input } from "../semi/controls";
+import { LocationNotes, LocationSplitText } from "./StorageLocations";
 import { notifyError } from "../common/CommonUI";
 import { Popconfirm } from "../semi/overlays";
 import { toast } from "../semi/toast";
 
-export function MaintenanceSettings() {
+export function MaintenanceSettings({
+  draft,
+  onChange,
+}: {
+  draft: AppConfig;
+  onChange: React.Dispatch<React.SetStateAction<AppConfig>>;
+}) {
   useTranslation();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -39,6 +48,8 @@ export function MaintenanceSettings() {
     queryFn: ({ signal }) => getMaintenanceStats(signal),
     retry: false,
     staleTime: 60_000,
+    // Remote folders are looked up in the background; poll until that is done.
+    refetchInterval: (query) => (query.state.data?.locations?.checking ? 5_000 : false),
   });
 
   const scanMutation = useMutation({
@@ -150,6 +161,7 @@ export function MaintenanceSettings() {
               <div className="text-fg-muted">{t("媒体文件")}</div>
               <div className="text-lg font-semibold text-fg tabular-nums">{stats.totalDownloads.toLocaleString()}</div>
               <div className="text-fg-subtle tabular-nums">{formatBytes(stats.totalBytes)}</div>
+              {stats.locations?.localAvailable && <LocationSplitText split={stats.locations} />}
             </div>
             <div className="rounded-card border border-line bg-surface-muted/40 p-3 space-y-1">
               <div className="text-fg-muted">{t("数据库大小")}</div>
@@ -165,7 +177,7 @@ export function MaintenanceSettings() {
           {stats.diskAvailable && stats.diskTotalBytes > 0 && (
             <div className="rounded-card border border-line p-3 space-y-1.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-fg">{t("下载盘空间")} ({stats.downloadDir})</span>
+                <span className="font-semibold text-fg">{t("下载盘空间")} ({stats.diskPath || stats.downloadDir})</span>
                 <span className="text-fg-muted tabular-nums">
                   {t("可用")} {formatBytes(stats.diskFreeBytes)} / {formatBytes(stats.diskTotalBytes)} ({diskUsedPct}%)
                 </span>
@@ -174,15 +186,20 @@ export function MaintenanceSettings() {
             </div>
           )}
 
+          {stats.locations && <LocationNotes locations={stats.locations} />}
+
           {stats.byKind && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
               {(["images", "videos", "gifs", "other"] as const).map((key) => {
                 const item = stats.byKind[key] ?? { count: 0, bytes: 0 };
                 const label = key === "images" ? t("图片") : key === "videos" ? t("视频") : key === "gifs" ? "GIF" : t("其他");
                 return (
-                  <div key={key} className="rounded-card border border-line px-3 py-2 flex items-center justify-between">
-                    <span className="text-fg-muted">{label}</span>
-                    <span className="font-mono text-fg tabular-nums">{item.count} · {formatBytes(item.bytes)}</span>
+                  <div key={key} className="rounded-card border border-line px-3 py-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-fg-muted">{label}</span>
+                      <span className="font-mono text-fg tabular-nums">{item.count} · {formatBytes(item.bytes)}</span>
+                    </div>
+                    {item.count > 0 && item.locations && stats.locations?.localAvailable && <LocationSplitText split={item.locations} />}
                   </div>
                 );
               })}
@@ -194,11 +211,14 @@ export function MaintenanceSettings() {
               <div className="font-semibold text-fg">{t("空间占用 Top 账号")}</div>
               <div className="space-y-1.5">
                 {stats.topUsers.slice(0, 5).map((u) => (
-                  <div key={u.screenName} className="flex items-center justify-between gap-2">
-                    <span className="truncate text-fg">@{u.screenName} {u.displayName ? `(${u.displayName})` : ""}</span>
-                    <span className="shrink-0 font-mono text-fg-muted tabular-nums">
-                      {u.mediaCount} · {formatBytes(u.totalBytes)}
-                    </span>
+                  <div key={u.screenName}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-fg">@{u.screenName} {u.displayName ? `(${u.displayName})` : ""}</span>
+                      <span className="shrink-0 font-mono text-fg-muted tabular-nums">
+                        {u.mediaCount} · {formatBytes(u.totalBytes)}
+                      </span>
+                    </div>
+                    {u.locations && <LocationSplitText split={u.locations} />}
                   </div>
                 ))}
               </div>
@@ -206,6 +226,26 @@ export function MaintenanceSettings() {
           )}
         </div>
       )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t("合并目录 (union)")}>
+          <Input
+            value={draft.unionPath ?? ""}
+            onChange={(event) => onChange((current) => ({ ...current, unionPath: event.target.value }))}
+            placeholder="/downloads"
+          />
+        </Field>
+        <Field label={t("本地磁盘目录 (local)")}>
+          <Input
+            value={draft.localPath ?? ""}
+            onChange={(event) => onChange((current) => ({ ...current, localPath: event.target.value }))}
+            placeholder="/mnt/local/downloads"
+          />
+        </Field>
+        <p className="text-xs text-fg-subtle sm:col-span-2">
+          {t("使用 mergerfs 时填写：合并目录须与已保存文件的路径开头一致，本地磁盘目录是同一目录在本地磁盘上的位置。两项都填写后会分别统计本地与远端的文件；留空则不区分。")}
+        </p>
+      </div>
 
       {scanResult && (
         <div className="rounded-card border border-line bg-surface-muted/40 p-3.5 space-y-3 text-xs">
